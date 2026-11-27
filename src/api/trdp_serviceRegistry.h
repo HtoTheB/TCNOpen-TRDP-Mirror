@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
-* $Id: trdp_serviceRegistry.h 2422 2023-10-23 15:57:53Z ahweiss $
+* $Id: trdp_serviceRegistry.h 2494 2026-11-27 14:00:28Z b-scherer $
 *
+ *     BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
 *      BL 2019-08-15: Ticket #273 Units for certain standard timeout values inconsistent
 */
 
@@ -125,7 +126,7 @@ extern "C" {
 
 typedef struct service_info
 {
-    TRDP_NET_LABEL_T    srvName;            /**<    -- service short name as defined in X                   */
+    TRDP_LABEL_T        srvName;            /**<    -- service short name as defined in X                   */
     UINT32              serviceId;          /**<    -- High Byte    = serviceInstanceId
                                                        Low 24 Bits  = serviceTypeId                         */
     /*  was:
@@ -146,7 +147,7 @@ typedef struct service_info
                                                         Bit2-7: reserved for future use (= 0)               */
     UINT8               reserved01;         /**<    -- reserved for future use (= 0)                        */
     TIMEDATE64          srvTTL;             /**<    -- Time to Live (us or ns?)                             */
-    TRDP_NET_LABEL_T    fctDev;             /**<    -- host identification of the function
+    TRDP_LABEL_T        fctDev;             /**<    -- host identification of the function
                                                         device the service is located on.
                                                         Defined in IEC 61375-2-3.                           */
     UINT8   cstVehNo;                       /**<    -- sequence number of the vehicle
