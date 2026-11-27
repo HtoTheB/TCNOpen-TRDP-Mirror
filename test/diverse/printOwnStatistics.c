@@ -12,10 +12,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
  * $Id: printOwnStatistics.c 2445 2024-05-31 09:12:34Z ahweiss $
- *
+
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-05-31: First version
  *
  */
@@ -40,6 +41,7 @@
 #include "vos_utils.h"
 #include "vos_mem.h"
 #include "tlc_if.h"
+#include "printOwnStatistics.h"
 
 /***********************************************************************************************************************
  * Prototypes
@@ -56,7 +58,7 @@
  *  @retval         VOS_PARAM_ERR   appHadle == NULL
  *  @retval         VOS_NO_INIT_ERR no valid appHandle
  */
-TRDP_ERR_T printOwnStatistics(TRDP_APP_SESSION_T  appHandle, BOOL details)
+TRDP_ERR_T printOwnStatistics(TRDP_APP_SESSION_T  appHandle, BOOL8 details)
 {
     TRDP_STATISTICS_T statistics;
     UINT32 i;

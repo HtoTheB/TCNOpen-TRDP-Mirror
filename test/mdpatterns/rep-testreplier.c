@@ -12,10 +12,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: rep-testreplier.c 2452 2024-06-26 15:34:32Z ahweiss $
+ * $Id: rep-testreplier.c 2495 2026-11-27 14:24:31Z b-scherer $
  * 
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-06.19: Ticket #458 Unify cmd line interfaces of tests
  *     AHW 2024-05-31: Ticket #456 Example crashes with memory fault
@@ -81,9 +82,7 @@ static char               dataMP[0x1000];
 static TRDP_MEM_CONFIG_T  memcfg = { NULL, RESERVED_MEMORY, PREALLOCATE };
 
 /* --- debug log --------------------------------------------------------------- */
-#if (defined (WIN32) || defined (WIN64))
 static FILE *pLogFile;
-#endif
 
 
 /******************************************************************************/
@@ -232,7 +231,7 @@ static  void mdCallback(
 static void printLog(
     void* pRefCon,
     VOS_LOG_T   category,
-    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.µs"
+    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.ï¿½s"
     const CHAR8* pFile,
     UINT16      line,
     const CHAR8* pMsgStr)
@@ -255,8 +254,10 @@ static void printLog(
     }
 #else
     const char* file = strrchr(pFile, '/');
-    fprintf(stderr, "%s %s:%d %s",
+    FILE* logFile = pLogFile != NULL ? pLogFile : stderr;
+    fprintf(logFile, "%s %s:%d %s",
         cat[category], file ? file + 1 : pFile, line, pMsgStr);
+    fflush(logFile);
 #endif
 
 }
@@ -291,7 +292,6 @@ int main(int argc, char** argv)
     TRDP_SOCK_T      noOfDesc=TRDP_INVALID_SOCKET;   /* #399 #456 */
     struct timeval   tv_null = { 0, 0 };
     int              rv;
-    char             filename[TRDP_MAX_FILE_NAME_LEN];
     int              ch;
 
     TRDP_MD_CONFIG_T mdConfiguration = {mdCallback, 
@@ -348,8 +348,12 @@ int main(int argc, char** argv)
         }
         case 'l':
         {    /*  Log file   */
-            strncpy(filename, optarg, sizeof(filename) - 1);
             pLogFile = fopen(optarg, "w");
+            if (pLogFile == NULL)
+            {
+                perror(optarg);
+                return 1;
+            }
             break;
         }
 
@@ -466,5 +470,9 @@ int main(int argc, char** argv)
 CLEANUP:
     tlm_delListener(appSessionReplier, listenHandle);
     tlc_closeSession(appSessionReplier);
+    if (pLogFile != NULL)
+    {
+        fclose(pLogFile);
+    }
     return 0;
 }

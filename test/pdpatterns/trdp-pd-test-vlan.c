@@ -13,10 +13,11 @@
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright UniControls, 2013. All rights reserved.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
  * $Id: trdp-pd-test-vlan.c 2376 2023-02-16 14:48:01Z chris-wetzler $
  *
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-06-19: Ticket #458 Unify cmd line interfaces of tests
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *                     Copied from trdp-pd-test.c revision 2376
@@ -50,7 +51,7 @@ TRDP_MEM_CONFIG_T memcfg = { NULL, RESERVED_MEMORY, PREALLOCATE };
 TRDP_APP_SESSION_T apph;
 TRDP_PD_CONFIG_T pdcfg;
 TRDP_PROCESS_CONFIG_T proccfg;
-BOOL printStatistics;
+BOOL8 printStatistics;
 
 /* default addresses - overriden from command line */
 TRDP_IP_ADDR_T srcip;

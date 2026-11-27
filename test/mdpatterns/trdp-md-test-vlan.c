@@ -13,10 +13,11 @@
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright UniControls, a.s., 2013. All rights reserved.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
  * $Id: trdp-md-test-vlan.c 2376 2023-02-16 14:48:01Z chris-wetzler $
  *
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *                     Copied from trdp-md-test.c revision 2376
  */
@@ -1225,7 +1226,6 @@ void send_msg (TRDP_MD_INFO_T *msg, TRDP_FLAGS_T flags)
                    msg->srcIpAddr,                  /* source IP address */
                    msg->destIpAddr,                 /* destination IP address */
                    flags,                           /* flags */
-                   NULL,                            /* send parameters */
                    (UINT8 *) buf,                   /* dataset buffer */
                    opts.msgsz,                      /* dataset size */
                    msg->srcUserURI,                 /* source URI */
@@ -1258,7 +1258,7 @@ void send_msg (TRDP_MD_INFO_T *msg, TRDP_FLAGS_T flags)
                    flags,                           /* flags */
                    msg->numExpReplies,              /* number of expected replies */
                    opts.tmo * 1000,                 /* reply timeout [usec] */
-                   NULL,                            /* send parameters */
+                   TRDP_MD_DEFAULT_RETRIES,         /* retries */
                    (UINT8 *) buf,                   /* dataset buffer */
                    opts.msgsz,                      /* dataset size */
                    msg->srcUserURI,                 /* source URI */
@@ -1283,7 +1283,6 @@ void send_msg (TRDP_MD_INFO_T *msg, TRDP_FLAGS_T flags)
                    (const TRDP_UUID_T *) &msg->sessionId,                /* session id */
                    msg->comId,                      /* comid */
                    0,                               /* user status */
-                   NULL,                            /* send parameters */
                    (UINT8 *) buf,                   /* dataset buffer */
                    opts.msgsz,                      /* dataset size */
                    NULL);                           /* srcURI */
@@ -1308,7 +1307,6 @@ void send_msg (TRDP_MD_INFO_T *msg, TRDP_FLAGS_T flags)
                    msg->comId,                      /* comid */
                    0,                               /* user status */
                    opts.tmo * 1000,                 /* confirm timeout */
-                   NULL,                            /* send parameters */
                    (UINT8 *) buf,                   /* dataset buffer */
                    opts.msgsz,                      /* dataset size */
                    NULL);                           /* srcURI */
@@ -1326,8 +1324,7 @@ void send_msg (TRDP_MD_INFO_T *msg, TRDP_FLAGS_T flags)
            err = tlm_confirm(
                    apph,                            /* session handle */
                    (const TRDP_UUID_T *) &msg->sessionId,  /* session id */
-                   (UINT16) msg->replyStatus,       /* reply status */
-                   NULL);                           /* send parameters */
+                   (UINT16) msg->replyStatus);      /* reply status */
 
            /* check for errors */
            if (err != TRDP_NO_ERR)

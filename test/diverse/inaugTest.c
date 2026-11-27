@@ -11,10 +11,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: inaugTest.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: inaugTest.c 2495 2026-11-27 14:24:31Z b-scherer $
  *
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08-09: Compiler warnings
@@ -355,7 +356,7 @@ static void myMDcallBack (
             printf("> ComID %d received, URef: %p\n", pMsg->comId, pMsg->pUserRef);
             if (pMsg->msgType == TRDP_MSG_MR)
             {
-                tlm_reply(appHandle, &pMsg->sessionId, 0u, 0u, NULL, NULL, 0u, NULL);
+                tlm_reply(appHandle, &pMsg->sessionId, 0u, 0u, NULL, 0u, NULL);
                 printf("Replying %d\n", pMsg->comId);
             }
             break;
@@ -648,7 +649,7 @@ int main (int argc, char * *argv)
                     {
                         case 'r':
                             printf("sending MD request to %s\n", vos_ipDotted(gDestMC1));
-                            tlm_request(gAppHandle, NULL, &myMDcallBack, &gMDPacket.sessionId, gMDPacket.comID, 0, 0, 0, gMDPacket.addr, TRDP_FLAGS_CALLBACK, 1, 10000000, NULL, cDemoData, sizeof(cDemoData), NULL, NULL);
+                            tlm_request(gAppHandle, NULL, &myMDcallBack, &gMDPacket.sessionId, gMDPacket.comID, 0, 0, 0, gMDPacket.addr, TRDP_FLAGS_CALLBACK, 1, 10000000, TRDP_MD_DEFAULT_RETRIES, cDemoData, sizeof(cDemoData), NULL, NULL);
                             break;
                         case 'q':
                             gRun = FALSE;

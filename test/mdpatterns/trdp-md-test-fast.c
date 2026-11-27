@@ -13,10 +13,11 @@
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright UniControls, a.s., 2013. All rights reserved.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: trdp-md-test-fast.c 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: trdp-md-test-fast.c 2495 2026-11-27 14:24:31Z b-scherer $
  *
+ *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2023-06-19  Ticket #458 Unify cmd line interfaces of tests
  *     CWE 2023-02-14: Ticket #419 PDTestFastBase2 failed - write timestamps to log
@@ -167,7 +168,7 @@ TRDP_PD_CONFIG_T        pdcfg;
 TRDP_PROCESS_CONFIG_T   proccfg;
 VOS_THREAD_T            rcvThread;
 VOS_THREAD_T            sndThread;
-static BOOL             printDetailedStatistics;
+static BOOL8            printDetailedStatistics;
 
 const unsigned          tick = 10;      /* 10 msec tick */
 char        *buf;                       /* send buffer */

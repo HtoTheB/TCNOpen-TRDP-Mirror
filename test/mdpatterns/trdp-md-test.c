@@ -15,7 +15,7 @@
  *          Copyright UniControls, a.s., 2013. All rights reserved.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: trdp-md-test.c 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: trdp-md-test.c 2495 2026-11-27 14:24:31Z b-scherer $
  *
  *     AHW 2024-06-27: Ticket #229 Test application to change topocounter (emulate ETB gateway)   
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
@@ -923,7 +923,8 @@ int main (int argc, char *argv[])
     pdcfg.sendParam.qos = TRDP_PD_DEFAULT_QOS;
 
     /* prepare default md configuration */
-    memset(&pdcfg, 0, sizeof(mdcfg));
+    memset(&mdcfg, 0, sizeof(mdcfg));
+
     mdcfg.pfCbFunction      = md_callback;
     mdcfg.pRefCon           = NULL;
     mdcfg.sendParam.qos     = TRDP_MD_DEFAULT_QOS;
