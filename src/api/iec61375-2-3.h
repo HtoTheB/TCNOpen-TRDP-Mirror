@@ -10,11 +10,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: iec61375-2-3.h 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: iec61375-2-3.h 2496 2026-11-27 14:35:51Z b-scherer $
  *
+ *      BS 2026-11-27: Removed definition of ComID and DSIds 80 to 88 since these are reserved now
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *     AHW 2023-06-08: Ticket #435 Cleanup VLAN and TSN options at different places
  *     AHW 2023-05-15: Ticket #432 Update reserved statistics ComIds
@@ -232,19 +233,6 @@
 #define TRDP_TCP_LIST_STATS_REQUEST_COMID   44u
 #define TRDP_TCP_LIST_STATS_COMID           45u
 
-
-/* ComIds according test definition in Table A.2  */
-
-#define TRDP_CONFTEST_COMID                 80u
-#define TRDP_CONFTEST_STATUS_COMID          81u
-#define TRDP_CONFTEST_CONF_REQUEST_COMID    82u
-#define TRDP_CONFTEST_CONF_REPLY_COMID      83u
-#define TRDP_CONFTEST_OPTRAIN_REQUEST_COMID 84u
-#define TRDP_CONFTEST_OPTRAIN_REPLY_COMID   85u
-#define TRDP_CONFTEST_ECHO_REQUEST_COMID    86u
-#define TRDP_CONFTEST_ECHO_REPLY_COMID      87u
-#define TRDP_CONFTEST_REVERSE_ECHO_COMID    88u
-
 /** TTDB manager telegram PD                                                                                        */
 
 #define TTDB_STATUS_COMID                   100u
@@ -427,16 +415,6 @@
 #define TRDP_JOIN_STATISTICS_ARRAY_DSID                 43u
 #define TRDP_LIST_STATISTIC_DSID                        44u
 #define TRDP_LIST_STATISTIC_ARRAY_DSID                  45u
-
-#define TRDP_CONFTEST_DSID                              80u
-#define TRDP_CONFTEST_STATUS_DSID                       81u
-#define TRDP_CONFTEST_CONF_REQ_DSID                     82u
-#define TRDP_CONFTEST_CONF_REP_DSID                     83u
-#define TRDP_CONFTEST_OPTRN_REQ_DSID                    84u
-#define TRDP_CONFTEST_OPTRN_REP_DSID                    85u
-#define TRDP_CONFTEST_ECHO_REQ_DSID                     86u
-#define TRDP_CONFTEST_ECHO_REP_DSID                     87u
-#define TRDP_CONFTEST_REVERSE_ECHO_DSID                 88u
 
 #define TRDP_TTDB_OP_TRN_DIR_STAT_INF_DSID              100u
 #define TRDP_TTDB_OP_TRN_DIR_INF_DSID                   101u

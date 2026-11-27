@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
- * $Id: trdp_types.h 2479 2026-03-31 08:31:39Z b-scherer $
+ * $Id: trdp_types.h 2496 2026-11-27 14:35:51Z b-scherer $
  *
+ *      BS 2026-11-27: Removed obsolete structure for MD statistics request
  *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
  *     AHW 2025-04-08: Ticket #474 Error in the implementation of 'LABEL' data type
  *     AHW 2025-03-25: Ticket #471 Add TRDP option to forbid reusing ports/sockets for MD only
@@ -408,13 +409,6 @@ typedef apTRDP_DATASET_T *papTRDP_DATASET_T;
 #if (defined (WIN32) || defined (WIN64))
 #pragma pack(push, 1)
 #endif
-
-/** Structure containing comId for MD statistics request (ComId 32). */
-typedef struct
-{
-    UINT32 comId;                                       /**< ComId to request: 35...41 */
-} GNU_PACKED TRDP_STATISTICS_REQUEST_T;
-
 
 /** Structure containing all general memory statistics information. */
 typedef VOS_MEM_STATISTICS_T TRDP_MEM_STATISTICS_T;
