@@ -15,10 +15,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: api_test.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: api_test.c 2493 2026-11-27 13:56:09Z b-scherer $
  *
+ *      BS 2026-11-27: Ticket #261 Adjusted API usage
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      BL 2019-08-27: Interval timing in test 9 changed
@@ -1014,7 +1015,7 @@ static void  test5CBFunction (
                 fprintf(gFp, "## srcUserURI wrong\n");
             }
             fprintf(gFp, "->> Sending reply\n");
-            err = tlm_replyQuery(appHandle, &pMsg->sessionId, TEST5_STRING_COMID, 0u, 500000u, NULL,
+            err = tlm_replyQuery(appHandle, &pMsg->sessionId, TEST5_STRING_COMID, 0u, 500000u,
                                  (UINT8 *)TEST5_STRING_REPLY, 63 * 1024 /*strlen(TEST5_STRING_REPLY)*/, NULL);
 
             IF_ERROR("tlm_reply");
@@ -1025,7 +1026,7 @@ static void  test5CBFunction (
     {
         fprintf(gFp, "->> Reply received (%s)\n", pData);
         fprintf(gFp, "->> Sending confirmation\n");
-        err = tlm_confirm(appHandle, &pMsg->sessionId, 0u, NULL);
+        err = tlm_confirm(appHandle, &pMsg->sessionId, 0u);
 
         IF_ERROR("tlm_confirm");
     }
@@ -1081,7 +1082,7 @@ static int test5 ()
         err = tlm_request(appHandle1, NULL, test5CBFunction, &sessionId1,
                           TEST5_STRING_COMID, 0u, 0u,
                           0u, gSession2.ifaceIP,
-                          TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, NULL,
+                          TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                           (UINT8 *)TEST5_STRING_REQUEST, 63 * 1024 /*strlen(TEST5_STRING_REQUEST)*/,
                           srcURI, destURI2);
 
@@ -1094,7 +1095,7 @@ static int test5 ()
         err = tlm_request(appHandle1, NULL, test5CBFunction, &sessionId1,
                           TEST5_STRING_COMID, 0u, 0u,
                           0u, gSession2.ifaceIP,
-                          TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, NULL,
+                          TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                           (UINT8 *)TEST5_STRING_REQUEST, 63 * 1024 /*strlen(TEST5_STRING_REQUEST)*/,
                           srcURI, destURI2);
 
@@ -1143,7 +1144,7 @@ static int test6 ()
         err = tlm_request(appHandle1, NULL, test5CBFunction, &sessionId1,
                           TEST5_STRING_COMID, 0u, 0u,
                           0u, gSession2.ifaceIP,
-                          TRDP_FLAGS_CALLBACK, 1u, 1000000u, NULL,
+                          TRDP_FLAGS_CALLBACK, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                           (UINT8 *)TEST5_STRING_REQUEST, (UINT32) strlen(TEST5_STRING_REQUEST),
                           srcURI, destURI2);
 
@@ -1189,7 +1190,7 @@ static int test7 ()
         fprintf(gFp, "->> MD Listener set up\n");
 
         err = tlm_notify(appHandle1, NULL, test5CBFunction, TEST5_STRING_COMID, 0u, 0u, 0u,
-                         gSession2.ifaceIP, TRDP_FLAGS_CALLBACK, NULL,
+                         gSession2.ifaceIP, TRDP_FLAGS_CALLBACK,
                          (UINT8 *)TEST5_STRING_REQUEST, (UINT32) strlen(TEST5_STRING_REQUEST), NULL, NULL );
 
 
@@ -1972,7 +1973,7 @@ static void  test15CBFunction (
 //                fprintf(gFp, "### srcUserURI wrong\n");
 //            }
             fprintf(gFp, "->> Sending reply with query (%.16s)\n", (UINT8 *)TEST15_STRING_REPLY);
-            err = tlm_replyQuery(appHandle, &pMsg->sessionId, TEST15_STRING_COMID, 0u, 0u, NULL,
+            err = tlm_replyQuery(appHandle, &pMsg->sessionId, TEST15_STRING_COMID, 0u, 0u,
                                  (UINT8 *)TEST15_STRING_REPLY, TEST15_STRING_REPLY_LEN, NULL);
 
             IF_ERROR("tlm_reply");
@@ -1983,7 +1984,7 @@ static void  test15CBFunction (
     {
         fprintf(gFp, "<<- Reply received (%.16s...)\n", localData);
         fprintf(gFp, "->> Sending confirmation\n");
-        err = tlm_confirm(appHandle, &pMsg->sessionId, 0u, NULL);
+        err = tlm_confirm(appHandle, &pMsg->sessionId, 0u);
 
         IF_ERROR("tlm_confirm");
     }
@@ -2044,7 +2045,7 @@ static int test15 ()
             err = tlm_request(appHandle1, NULL, test15CBFunction, &sessionId1,
                               TEST5_STRING_COMID, 0u, 0u,
                               0u, gSession2.ifaceIP,
-                              TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, NULL,
+                              TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                               (UINT8 *)TEST15_STRING_REQUEST, TEST15_STRING_REQUEST_LEN,
                               srcURI, destURI2);
 
@@ -2064,7 +2065,7 @@ static int test15 ()
             err = tlm_request(appHandle1, NULL, test15CBFunction, &sessionId1,
                               TEST5_STRING_COMID, 0u, 0u,
                               0u, gSession2.ifaceIP,
-                              TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, NULL,
+                              TRDP_FLAGS_CALLBACK | TRDP_FLAGS_TCP, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                               (UINT8 *)TEST15_STRING_REQUEST, TEST15_STRING_REQUEST_LEN,
                               srcURI, destURI2);
 
@@ -2117,7 +2118,7 @@ static int test16 ()
             err = tlm_request(appHandle1, NULL, test15CBFunction, &sessionId1,
                               TEST5_STRING_COMID, 0u, 0u,
                               0u, gSession2.ifaceIP,
-                              TRDP_FLAGS_CALLBACK, 1u, 1000000u, NULL,
+                              TRDP_FLAGS_CALLBACK, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                               (UINT8 *)TEST15_STRING_REQUEST, TEST15_STRING_REQUEST_LEN,
                               NULL, NULL);
 
@@ -2137,7 +2138,7 @@ static int test16 ()
             err = tlm_request(appHandle1, NULL, test15CBFunction, &sessionId1,
                               TEST5_STRING_COMID, 0u, 0u,
                               0u, gSession2.ifaceIP,
-                              TRDP_FLAGS_CALLBACK, 1u, 1000000u, NULL,
+                              TRDP_FLAGS_CALLBACK, 1u, 1000000u, TRDP_MD_DEFAULT_RETRIES,
                               (UINT8 *)TEST15_STRING_REQUEST, TEST15_STRING_REQUEST_LEN,
                               NULL, NULL);
 
@@ -2218,8 +2219,6 @@ static int test18 ()
         TRDP_XML_DOC_HANDLE_T   docHnd;
         TRDP_MEM_CONFIG_T       memConfig;
         TRDP_DBG_CONFIG_T       dbgConfig;
-        UINT32                  numComPar;
-        TRDP_COM_PAR_T          *pComPar;
         UINT32                  numIfConfig;
         TRDP_IF_CONFIG_T        *pIfConfig;
         unsigned int i;
@@ -2227,7 +2226,7 @@ static int test18 ()
         err = tau_prepareXmlMem (xmlBuffer, strlen(xmlBuffer), &docHnd);
         IF_ERROR("tau_prepareXmlMem");
 
-        err = tau_readXmlDeviceConfig (&docHnd, &memConfig, &dbgConfig, &numComPar, &pComPar, &numIfConfig, &pIfConfig);
+        err = tau_readXmlDeviceConfig (&docHnd, &memConfig, &dbgConfig, &numIfConfig, &pIfConfig);
         IF_ERROR("tau_readXmlDeviceConfig");
 
         for (i = 0; i < numIfConfig; i++)

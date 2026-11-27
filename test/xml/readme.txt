@@ -6,6 +6,11 @@ Prints content of all structures with parsed configuration data.
 
 Usage:
     trdp-xmlprint-test <cfgFileName>
+
+test_xmlSdtv4Cleanup
+--------------------
+Checks that freeing parsed telegrams releases source, destination, and service-instance
+SDTv4 parameters. Uses an in-memory XML document and exits nonzero on failure.
     
 trdp-xmlpd-test
 ---------------

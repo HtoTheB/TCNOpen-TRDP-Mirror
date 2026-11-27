@@ -15,8 +15,10 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: tau_xml.c 2475 2025-04-08 14:19:49Z ahweiss $
+ * $Id: tau_xml.c 2493 2026-11-27 13:56:09Z b-scherer $
  *
+ *      BS 2026-11-24: Ticket #485 Added missing "memory free" for SDTv4 parameters
+ *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *     AHW 2025-04-08: Ticket #474 Error in the implementation of 'LABEL' data type
  *     AHW 2024-07-03: Ticket #261 MD reply/​add listener does not use send parameters
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -1640,15 +1642,15 @@ EXT_DECL TRDP_ERR_T tau_readXmlInterfaceConfig (
             {
                 if (vos_strnicmp(attribute, "host-name", MAX_TOK_LEN) == 0)
                 {
-                    vos_strncpy(pProcessConfig->hostName, value, TRDP_MAX_LABEL_LEN);
+                    vos_strncpy(pProcessConfig->hostName, value, TRDP_MAX_LABEL_LEN - 1);
                 }
                 else if (vos_strnicmp(attribute, "leader-name", MAX_TOK_LEN) == 0)
                 {
-                    vos_strncpy(pProcessConfig->leaderName, value, TRDP_MAX_LABEL_LEN);
+                    vos_strncpy(pProcessConfig->leaderName, value, TRDP_MAX_LABEL_LEN - 1);
                 }
                 else if (vos_strnicmp(attribute, "type", MAX_TOK_LEN) == 0)             /* #349 */
                 {
-                   vos_strncpy(pProcessConfig->type, value, TRDP_MAX_LABEL_LEN);
+                   vos_strncpy(pProcessConfig->type, value, TRDP_MAX_LABEL_LEN - 1);
                 }
             }
         }
@@ -1931,6 +1933,11 @@ EXT_DECL void tau_freeTelegrams (
             vos_memFree(pExchgPar[idxEP].pPdPar);
         }
 
+        if (pExchgPar[idxEP].pSdtv4SrvInstPar)
+        {
+            vos_memFree(pExchgPar[idxEP].pSdtv4SrvInstPar);
+        }
+
         /*  vos_memFree array of destinations  */
         if (pExchgPar[idxEP].destCnt)
         {
@@ -1950,6 +1957,10 @@ EXT_DECL void tau_freeTelegrams (
                 if (pExchgPar[idxEP].pDest[i].pSdtPar)
                 {
                     vos_memFree(pExchgPar[idxEP].pDest[i].pSdtPar);
+                }
+                if (pExchgPar[idxEP].pDest[i].pSdtv4Par)
+                {
+                    vos_memFree(pExchgPar[idxEP].pDest[i].pSdtv4Par);
                 }
             }
             /*  Free destinations array  */
@@ -1978,6 +1989,10 @@ EXT_DECL void tau_freeTelegrams (
                 if (pExchgPar[idxEP].pSrc[i].pSdtPar)
                 {
                     vos_memFree(pExchgPar[idxEP].pSrc[i].pSdtPar);
+                }
+                if (pExchgPar[idxEP].pSrc[i].pSdtv4Par)
+                {
+                    vos_memFree(pExchgPar[idxEP].pSrc[i].pSdtv4Par);
                 }
             }
             /*  Free sources array  */
@@ -2163,7 +2178,7 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
                             }
                             else if (vos_strnicmp(attribute, "name", MAX_TOK_LEN) == 0)
                             {
-                                vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN);
+                                vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN - 1);
                             }
                             else if (vos_strnicmp(attribute, "host-ip", MAX_TOK_LEN) == 0)
                             {
@@ -2250,11 +2265,11 @@ EXT_DECL TRDP_ERR_T tau_readXmlMappedDevices(
                         {
                             if (vos_strnicmp(attribute, "host-name", MAX_TOK_LEN) == 0)
                             {
-                                vos_strncpy((*ppProcessConfig)[i].hostName, value, TRDP_MAX_LABEL_LEN);
+                                vos_strncpy((*ppProcessConfig)[i].hostName, value, TRDP_MAX_LABEL_LEN - 1);
                             }
                             else if (vos_strnicmp(attribute, "leader-name", MAX_TOK_LEN) == 0)
                             {
-                                vos_strncpy((*ppProcessConfig)[i].leaderName, value, TRDP_MAX_LABEL_LEN);
+                                vos_strncpy((*ppProcessConfig)[i].leaderName, value, TRDP_MAX_LABEL_LEN - 1);
                             }
                         }
                     }
@@ -2357,7 +2372,7 @@ EXT_DECL TRDP_ERR_T tau_readXmlMappedDeviceConfig(
                             {
                                 if (vos_strnicmp(attribute, "name", MAX_TOK_LEN) == 0)
                                 {
-                                    vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN);
+                                    vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN - 1);
                                 }
                                 else if (vos_strnicmp(attribute, "host-ip", MAX_TOK_LEN) == 0)
                                 {

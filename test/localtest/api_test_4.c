@@ -17,8 +17,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: api_test_4.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: api_test_4.c 2493 2026-11-27 13:56:09Z b-scherer $
  *
+ *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
  *     CWE 2023-01-27: Ticket #416: Interface change for tau_getCstInfo(): test fixed
@@ -201,10 +202,10 @@ typedef struct
 /** vehicle information structure */
 typedef struct
 {
-    TRDP_NET_LABEL_T vehId;      /**< vehicle identifier label,application defined
+    TRDP_LABEL_T     vehId;      /**< vehicle identifier label,application defined
                                                  (e.g. UIC vehicle identification number) 
                                                  vehId of vehicle with vehNo==1 is used also as cstId */
-    TRDP_NET_LABEL_T vehType;    /**< vehicle type,application defined */
+    TRDP_LABEL_T     vehType;    /**< vehicle type,application defined */
     UINT8            vehOrient;  /**< vehicle orientation
                                                  '01'B = same as consist direction
                                                  '10'B = inverse to consist direction */
@@ -226,9 +227,9 @@ typedef struct
                                                                 2 = closed train
                                                                 3 = closed train consist */
     UINT8                    reserved01;                   /**< reserved for future use (= 0) */
-    TRDP_NET_LABEL_T         cstId;                        /**< application defined consist identifier, e.g. UIC identifier */
-    TRDP_NET_LABEL_T         cstType;                      /**< consist type, application defined */
-    TRDP_NET_LABEL_T         cstOwner;                     /**< consist owner, e.g. "trenitalia.it", "sncf.fr", "db.de" */
+    TRDP_LABEL_T             cstId;                        /**< application defined consist identifier, e.g. UIC identifier */
+    TRDP_LABEL_T             cstType;                      /**< consist type, application defined */
+    TRDP_LABEL_T             cstOwner;                     /**< consist owner, e.g. "trenitalia.it", "sncf.fr", "db.de" */
     TRDP_UUID_T              cstUUID;                      /**< consist UUID  */
     UINT32                   reserved02;                   /**< reserved for future use (= 0) */
     TRDP_TEST_PROP_T         cstProp;                      /**< static consist properties */
@@ -859,7 +860,7 @@ void ecspConfReqMdCallback(
 
         if ((memcmp(&pCbRef->pExpectedRequest->version, &pRequest->version, sizeof(TRDP_SHORT_VERSION_T)) != 0)
             || (pCbRef->pExpectedRequest->reserved01 != pRequest->reserved01)
-            || (memcmp(&pCbRef->pExpectedRequest->deviceName, &pRequest->deviceName, sizeof(TRDP_NET_LABEL_T)) != 0)
+            || (memcmp(&pCbRef->pExpectedRequest->deviceName, &pRequest->deviceName, sizeof(TRDP_LABEL_T)) != 0)
             || (pCbRef->pExpectedRequest->opTrnTopoCnt != SWAP_32(pRequest->opTrnTopoCnt))
             || (pCbRef->pExpectedRequest->reserved02 != SWAP_16(pRequest->reserved02))
             || (pCbRef->pExpectedRequest->confVehCnt != SWAP_16(pRequest->confVehCnt)))
@@ -892,7 +893,6 @@ void ecspConfReqMdCallback(
             &pMsg->sessionId,
             TRDP_ECSP_CONF_REP_COMID,
             0u,
-            NULL,
             (UINT8 *)pCbRef->pReply,
             sizeof(TRDP_ECSP_CONF_REPLY_T),
             NULL);
@@ -984,7 +984,7 @@ static int test1()
         callbackRef.result           = FALSE;
 
         /* setup tau ECSP control on gSession1 */
-        err = tau_initEcspCtrl(gSession1.appHandle, gSession2.ifaceIP, 0u);  // #430
+        err = tau_initEcspCtrl(gSession1.appHandle, gSession2.ifaceIP, 0u, VOS_INADDR_ANY);  // #430
         IF_ERROR("tau_initEcspCtrl")
 
         err = tlm_addListener(
@@ -1024,7 +1024,7 @@ static int test1()
         if ((memcmp(&ecspConfReply.version, &receivedEcspConfReply.version, sizeof(TRDP_SHORT_VERSION_T)) != 0)
             || (ecspConfReply.status != receivedEcspConfReply.status)
             || (ecspConfReply.reserved01 != receivedEcspConfReply.reserved01)
-            || (memcmp(&ecspConfReply.deviceName, &receivedEcspConfReply.deviceName, sizeof(TRDP_NET_LABEL_T)) != 0)
+            || (memcmp(&ecspConfReply.deviceName, &receivedEcspConfReply.deviceName, sizeof(TRDP_LABEL_T)) != 0)
             || (SWAP_32(ecspConfReply.reqSafetyCode) != receivedEcspConfReply.reqSafetyCode)
             || (SWAP_32(ecspConfReply.safetyTrail.reserved01) != receivedEcspConfReply.safetyTrail.reserved01)
             || (SWAP_16(ecspConfReply.safetyTrail.reserved01) != receivedEcspConfReply.safetyTrail.reserved01)
@@ -1074,7 +1074,6 @@ void dnsMdCallback(
             &pMsg->sessionId,
             TCN_DNS_REP_COMID,
             0u,
-            NULL,
             (UINT8 *)pMsg->pUserRef,
             sizeof(TRDP_DNS_REPLY_T),
             NULL);
@@ -1239,7 +1238,7 @@ void cstInfoMdCallback(
         tlm_reply(
             appHandle, &pMsg->sessionId,
             TTDB_OP_DIR_INFO_REP_COMID,
-            0u, NULL,
+            0u,
             (UINT8 *)&gOpTrnDir, sizeof(gOpTrnDir),
             NULL);
         *pCallbackFlags = *pCallbackFlags | 0x01;
@@ -1248,7 +1247,7 @@ void cstInfoMdCallback(
         tlm_reply(
             appHandle, &pMsg->sessionId,
             TTDB_TRN_DIR_REP_COMID,
-            0u, NULL,
+            0u,
             (UINT8 *)&gTrnDir, sizeof(gTrnDir),
             NULL);
         *pCallbackFlags = *pCallbackFlags | 0x02;
@@ -1257,7 +1256,7 @@ void cstInfoMdCallback(
         tlm_reply(
             appHandle, &pMsg->sessionId,
             TTDB_NET_DIR_REP_COMID,
-            0u, NULL,
+            0u,
             (UINT8 *)&gTrnNetDir, sizeof(gTrnNetDir),
             NULL);
         *pCallbackFlags = *pCallbackFlags | 0x04;
@@ -1266,7 +1265,7 @@ void cstInfoMdCallback(
         tlm_reply(
             appHandle, &pMsg->sessionId,
             TTDB_STAT_CST_REP_COMID,
-            0u, NULL,
+            0u,
             (UINT8 *)&gCstInfo, sizeof(gCstInfo),
             NULL);
         *pCallbackFlags = *pCallbackFlags | 0x08;
@@ -1352,7 +1351,6 @@ static int test3()
             0u, 0u,
             VOS_INADDR_ANY, vos_dottedIP(TTDB_OP_DIR_INFO_IP_ETB0),
             TRDP_FLAGS_DEFAULT,
-            NULL,
             (UINT8*)&gOpTrnDir,
             sizeof(gOpTrnDir),
             NULL,
@@ -1631,7 +1629,7 @@ static int test4()
         IF_ERROR("tlp_subscribe")
 
         /* setup tau ECSP control on gSession1 */
-        err = tau_initEcspCtrl(gSession1.appHandle, gSession2.ifaceIP, 0u);   // #430
+        err = tau_initEcspCtrl(gSession1.appHandle, gSession2.ifaceIP, 0u, VOS_INADDR_ANY);   // #430
         IF_ERROR("tau_initEcspCtrl")
 
         /* send ECSP control command */

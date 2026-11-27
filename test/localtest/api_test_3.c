@@ -17,8 +17,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: api_test_3.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: api_test_3.c 2493 2026-11-27 13:56:09Z b-scherer $
  *
+ *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08-09: Compiler warnings
@@ -529,8 +530,8 @@ static int test1 ()
         pServicesToAdd->srvTTL.tv_sec   = 0u;
         pServicesToAdd->srvTTL.tv_usec  = 0u;
         pServicesToAdd->cstVehNo        = 0u;
-        vos_strncpy(pServicesToAdd->srvName, "testFakeNewSrv", TRDP_MAX_LABEL_LEN);
-        vos_strncpy(pServicesToAdd->fctDev, vos_ipDotted(gSession1.ifaceIP), TRDP_MAX_LABEL_LEN);
+        vos_strncpy(pServicesToAdd->srvName, "testFakeNewSrv", TRDP_MAX_LABEL_LEN - 1);
+        vos_strncpy(pServicesToAdd->fctDev, vos_ipDotted(gSession1.ifaceIP), TRDP_MAX_LABEL_LEN - 1);
         /* vos_strncpy(pServicesToAdd->fctDev, "ccu-o", TRDP_MAX_LABEL_LEN); */
 
 
@@ -547,8 +548,8 @@ static int test1 ()
         pServicesToAdd->srvTTL.tv_sec   = 0u;
         pServicesToAdd->srvTTL.tv_usec  = 0u;
         pServicesToAdd->cstVehNo        = 0u;
-        vos_strncpy(pServicesToAdd->srvName, "testFakeBackSrv", TRDP_MAX_LABEL_LEN);
-        vos_strncpy(pServicesToAdd->fctDev, vos_ipDotted(gSession1.ifaceIP), TRDP_MAX_LABEL_LEN);
+        vos_strncpy(pServicesToAdd->srvName, "testFakeBackSrv", TRDP_MAX_LABEL_LEN - 1);
+        vos_strncpy(pServicesToAdd->fctDev, vos_ipDotted(gSession1.ifaceIP), TRDP_MAX_LABEL_LEN - 1);
 
         err = tau_addService(appHandle1, pServicesToAdd, FALSE);
         IF_ERROR("tau_addServices2");
@@ -998,7 +999,7 @@ static int test5 ()
             sprintf(buffer, "Notification No.: %03d", i);
             fprintf(gFp, "->> MD %s ...\n", buffer);
             err = tlm_notify(appHandle1, NULL, NULL, TEST5_STRING_COMID, 0u, 0u, 0u,
-                             gSession2.ifaceIP, TRDP_FLAGS_CALLBACK, NULL,
+                             gSession2.ifaceIP, TRDP_FLAGS_CALLBACK,
                              (UINT8 *)buffer, (UINT32) strlen(buffer), NULL, NULL );
 
             IF_ERROR("tlm_notify");
