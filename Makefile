@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2422 2023-10-23 15:57:53Z ahweiss $
+#// $Id: Makefile 2492 2026-11-27 13:28:01Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -7,8 +7,9 @@
 #//
 #// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
-#// Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+#// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-11-27: Added missing module printOwnStatistics for building test applications
 #// PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
 #// PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
 #//CWE 2023-02-14: new target "make debug" added as alias for: "make DEBUG=TRUE all"
@@ -49,6 +50,9 @@ vpath %.c src/common src/vos/common test/udpmdcom src/vos/$(TARGET_VOS) test exa
 vpath %.h src/api src/vos/api src/common src/vos/common $(ADD_INC)
 
 INCLUDES = $(INCPATH) $(VOS_INCPATH) $(VOS_PATH)
+
+STATS_SRC = test/diverse/printOwnStatistics.c
+STATS_HEADER = test/diverse/printOwnStatistics.h
 
 #set up your specific paths for the lint *.lnt files etc
 #by setting up an environment variable LINT_RULE_DIR like below
@@ -298,9 +302,10 @@ $(OUTDIR)/sendData:   sendData.c  $(OUTDIR)/libtrdp.a
 				-o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/getStats:   diverse/getStats.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/getStats:   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building statistics commandline tool $(@F)'
 			$(CC) test/diverse/getStats.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
@@ -356,9 +361,10 @@ $(OUTDIR)/mdTest4: mdTest4.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/test_mdSingle: test_mdSingle.c $(OUTDIR)/libtrdp.a
+$(OUTDIR)/test_mdSingle: test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD single test application $(@F)'
 			$(CC) test/diverse/test_mdSingle.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
@@ -372,43 +378,48 @@ $(OUTDIR)/inaugTest:   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test: test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test-fast: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test-fast: test/pdpatterns/trdp-pd-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test fast application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test-fast.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test-vlan: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test-vlan: test/pdpatterns/trdp-pd-test-vlan.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test vlan application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test-vlan.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-test: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-test: test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test application $(@F)'
 			$(CC) test/mdpatterns/trdp-md-test.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-test-fast: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-test-fast: test/mdpatterns/trdp-md-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test fast application $(@F)'
 			$(CC) test/mdpatterns/trdp-md-test-fast.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
@@ -420,19 +431,21 @@ $(OUTDIR)/trdp-md-test-vlan: $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-reptestcaller: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-reptestcaller: test/mdpatterns/rep-testcaller.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Caller application $(@F)'
 			$(CC) test/mdpatterns/rep-testcaller.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-reptestreplier: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-reptestreplier: test/mdpatterns/rep-testreplier.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Replier application $(@F)'
 			$(CC) test/mdpatterns/rep-testreplier.c \
+			    $(STATS_SRC) \
 			    -ltrdp \
-			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
 			@$(STRIP) $@
 

@@ -1,13 +1,13 @@
 #//
-#// $Id: rules.mk 1998 2019-08-15 13:05:01Z bloehr $
+#// $Id: rules.mk 2492 2026-11-27 13:28:01Z b-scherer $
 #//
 #// DESCRIPTION    Basic Make Rules to create TRDP
 #//
-#// AUTHOR         Bombardier Transportation GmbH
+#// AUTHOR         Alstom Transportation Germany GmbH
 #//
 #// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0 
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/
-#// Copyright Bombardier Transportation Inc. or its subsidiaries and others, 2014. All rights reserved.
+#// Copyright Alstom SA or its subsidiaries and others, 2014-2026. All rights reserved.
 #//
 
 #
@@ -35,7 +35,7 @@ else
 AS	= $(TCPATH)$(TCPREFIX)as
 LD	= $(TCPATH)$(TCPREFIX)ld
 CC	= $(TCPATH)$(TCPREFIX)gcc
-CPP	= $(TCPATH)$(CC) -E
+CPP	= $(CC) -E
 AR	= $(TCPATH)$(TCPREFIX)ar
 NM	= $(TCPATH)$(TCPREFIX)nm
 STRIP	= $(TCPATH)$(TCPREFIX)strip
