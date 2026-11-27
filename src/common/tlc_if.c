@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: tlc_if.c 2476 2025-04-09 15:36:19Z ahweiss $
+* $Id: tlc_if.c 2497 2026-11-27 14:48:50Z b-scherer $
 *
+*      BS 2026-11-27: Ticket #482 Lock-order inversion during topology counter update from TTI callback
 *     AHW 2024-05-08: Ticket #451 Missing nullpointer check in tlc_openSession/vlanId and type missing in statistics
 *      PL 2023-10-13: Ticket #443 tlc_if: tlc_reinitSession doesn't perform multicast socket join for MD sockets listed in MDListenQueue
 *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -1647,21 +1648,22 @@ EXT_DECL TRDP_ERR_T tlc_setETBTopoCount (
     TRDP_APP_SESSION_T  appHandle,
     UINT32              etbTopoCnt)
 {
-    TRDP_ERR_T ret;
+    TRDP_ERR_T ret = TRDP_NO_ERR;
 
     if (trdp_isValidSession(appHandle))
     {
-        ret = (TRDP_ERR_T) vos_mutexLock(appHandle->mutex);
-        if (ret == TRDP_NO_ERR)
-        {
-            /*  Set the etbTopoCnt for each session  */
-            appHandle->etbTopoCnt = etbTopoCnt;
-
-            if (vos_mutexUnlock(appHandle->mutex) != VOS_NO_ERR)
-            {
-                vos_printLogStr(VOS_LOG_INFO, "vos_mutexUnlock() failed\n");
-            }
-        }
+        /*
+         * Do not acquire appHandle->mutex here.
+         *
+         * Topology counters can be updated from PD/MD callbacks while the
+         * corresponding communication mutex is held. Acquiring the session
+         * mutex here would introduce a lock-order inversion.
+         *
+         * Topology counter changes are asynchronous by nature. Concurrent
+         * processing may temporarily observe either the previous or the new
+         * topology counter.
+         */
+        appHandle->etbTopoCnt = etbTopoCnt;
     }
     else
     {
@@ -1686,21 +1688,22 @@ EXT_DECL TRDP_ERR_T tlc_setOpTrainTopoCount (
     TRDP_APP_SESSION_T  appHandle,
     UINT32              opTrnTopoCnt)
 {
-    TRDP_ERR_T ret;
+    TRDP_ERR_T ret = TRDP_NO_ERR;
 
     if (trdp_isValidSession(appHandle))
     {
-        ret = (TRDP_ERR_T) vos_mutexLock(appHandle->mutex);
-        if (ret == TRDP_NO_ERR)
-        {
-            /*  Set the opTrnTopoCnt for each session  */
-            appHandle->opTrnTopoCnt = opTrnTopoCnt;
-
-            if (vos_mutexUnlock(appHandle->mutex) != VOS_NO_ERR)
-            {
-                vos_printLogStr(VOS_LOG_INFO, "vos_mutexUnlock() failed\n");
-            }
-        }
+        /*
+         * Do not acquire appHandle->mutex here.
+         *
+         * Topology counters can be updated from PD/MD callbacks while the
+         * corresponding communication mutex is held. Acquiring the session
+         * mutex here would introduce a lock-order inversion.
+         *
+         * Topology counter changes are asynchronous by nature. Concurrent
+         * processing may temporarily observe either the previous or the new
+         * topology counter.
+         */
+        appHandle->opTrnTopoCnt = opTrnTopoCnt;
     }
     else
     {
