@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: trdp_pdcom.c 2476 2025-04-09 15:36:19Z ahweiss $
+* $Id: trdp_pdcom.c 2500 2026-12-02 12:55:44Z b-scherer $
 *
+*      BS 2026-10-14: Ticket #483 Uninitialized buffer data when receiving PD packets
 *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
 *      CK 2024-12-13: Ticket #468 Fix regarding KEEP behaviour after PD Timeout
 *      PL 2023-05-19: Ticket #434 Code adaption due to TSN header version 2 removal.
@@ -1340,6 +1341,13 @@ TRDP_ERR_T trdp_pdCheck (
         else if (vos_ntohl(pPacket->datasetLength) > TRDP_MAX_PD_DATA_SIZE)
         {
             vos_printLog(VOS_LOG_INFO, "PDframe datalength error, received %04x\n", pPacket->msgType);
+            err = TRDP_WIRE_ERR;
+        }
+        /*  Declared dataset must fit into the received datagram  */
+        else if (vos_ntohl(pPacket->datasetLength) > (packetSize - TRDP_MIN_PD_HEADER_SIZE))
+        {
+            vos_printLog(VOS_LOG_INFO, "PDframe datalength error, declared %u, received %u\n",
+                         vos_ntohl(pPacket->datasetLength), packetSize - (UINT32) TRDP_MIN_PD_HEADER_SIZE);
             err = TRDP_WIRE_ERR;
         }
     }
