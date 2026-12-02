@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: test_marshalling.c 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: test_marshalling.c 2499 2026-12-02 12:37:29Z b-scherer $
  *
+ *      BS 2026-10-12: Ticket #481 Added test cases for verification
  *      IB 2021-08-09: Ticket #374 'init added for TRDP_EXTRA_LABEL_T name' in datasets using TRDP_DATASET_T
  *      SB 2019-05-24: Ticket #252 Bug in unmarshalling/marshalling of TIMEDATE48 and TIMEDATE64
  *      BL 2018-09-05: Ticket #211 XML handling: Dataset Name should be stored in TRDP_DATASET_ELEMENT_T
@@ -23,9 +24,12 @@
  *      BL 2017-06-30: Compiler warnings, local prototypes added
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <trdp_if_light.h>
 #include "tau_marshall.h"
+#include "vos_utils.h"
+#include "../../src/common/tau_marshall_private.h"
 
 #define APP_VERSION         "1.5"
 #define APP_USE             "TRDP marshalling test tool"
@@ -523,6 +527,75 @@ TRDP_DATASET_T  gDataSet2003 =
     }
 };
 
+static TRDP_DATASET_T gBoundsFixedDataset =
+{
+    3001, 0, 1, {'\0'},
+    {
+        {TRDP_UINT32, 3, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsVariableDataset =
+{
+    3002, 0, 2, {'\0'},
+    {
+        {TRDP_UINT32, 1, NULL, NULL, 0, 0, NULL},
+        {TRDP_UINT32, TRDP_VAR_SIZE, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsUint8Dataset =
+{
+    3003, 0, 1, {'\0'},
+    {
+        {TRDP_UINT8, 2, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsUint16Dataset =
+{
+    3004, 0, 1, {'\0'},
+    {
+        {TRDP_UINT16, 2, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsTimedate48Dataset =
+{
+    3005, 0, 1, {'\0'},
+    {
+        {TRDP_TIMEDATE48, 2, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsUint64Dataset =
+{
+    3006, 0, 1, {'\0'},
+    {
+        {TRDP_UINT64, 2, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsSizeFixedPoisonDataset =
+{
+    3007, 0, 3, {'\0'},
+    {
+        {TRDP_UINT8, 1, NULL, NULL, 0, 0, NULL},
+        {TRDP_UINT32, 0, NULL, NULL, 0, 0, NULL},
+        {TRDP_UINT8, TRDP_VAR_SIZE, NULL, NULL, 0, 0, NULL}
+    }
+};
+
+static TRDP_DATASET_T gBoundsSizeVariablePoisonDataset =
+{
+    3008, 0, 3, {'\0'},
+    {
+        {TRDP_UINT8, 1, NULL, NULL, 0, 0, NULL},
+        {TRDP_UINT32, TRDP_VAR_SIZE, NULL, NULL, 0, 0, NULL},
+        {TRDP_UINT8, TRDP_VAR_SIZE, NULL, NULL, 0, 0, NULL}
+    }
+};
+
 /*    Will be sorted by tau_initMarshall    */
 TRDP_DATASET_T  *gDataSets[] =
 {
@@ -533,7 +606,15 @@ TRDP_DATASET_T  *gDataSets[] =
     &gDataSet1992,
     &gDataSet1993,
     &gDataSet2002,
-    &gDataSet2003
+    &gDataSet2003,
+    &gBoundsFixedDataset,
+    &gBoundsVariableDataset,
+    &gBoundsUint8Dataset,
+    &gBoundsUint16Dataset,
+    &gBoundsTimedate48Dataset,
+    &gBoundsUint64Dataset,
+    &gBoundsSizeFixedPoisonDataset,
+    &gBoundsSizeVariablePoisonDataset
 };
 
 struct myDataSet1990
@@ -734,7 +815,15 @@ TRDP_COMID_DSID_MAP_T   gComIdMap[] =
 {
     {1000, 1000},
     {1001, 1001},
-    {2003, 2003}
+    {2003, 2003},
+    {3001, 3001},
+    {3002, 3002},
+    {3003, 3003},
+    {3004, 3004},
+    {3005, 3005},
+    {3006, 3006},
+    {3007, 3007},
+    {3008, 3008}
 };
 
 UINT8   gDstDataBuffer[1500];
@@ -1067,12 +1156,985 @@ static int test2()
     return 0;
 }
 
+static int testUnmarshallBoundsCase(const char *name, UINT32 comId, UINT32 srcSize)
+{
+    static const UINT8 fixedWire[] =
+    {
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x99, 0xAA, 0xBB, 0xCC
+    };
+    static const UINT8 variableWire[] =
+    {
+        0x00, 0x00, 0x00, 0x03,
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x99, 0xAA, 0xBB, 0xCC
+    };
+    static const UINT32 expectedValues[] = {0x11223344u, 0x55667788u, 0x99AABBCCu};
+    const UINT32 sentinel = 0xDEADC0DEu;
+    UINT8 source[16];
+    UINT32 destination[6];
+    UINT32 wordCount = (comId == 3001u) ? 3u : 4u;
+    UINT32 requiredSize = wordCount * (UINT32)sizeof(UINT32);
+    UINT32 outputSize = requiredSize;
+    UINT32 index;
+    UINT32 poisonedValue;
+    UINT32 lastOffset = requiredSize - 4u;
+    int failed = 0;
+    TRDP_ERR_T err;
+
+    memset(source, 0xA5, sizeof(source));
+    memcpy(source, (comId == 3001u) ? fixedWire : variableWire, srcSize);
+    for (index = 0u; index < sizeof(destination) / sizeof(destination[0]); ++index)
+    {
+        destination[index] = sentinel;
+    }
+
+    err = tau_unmarshall(gpRefCon, comId, source, srcSize,
+                         (UINT8 *)&destination[1], &outputSize, NULL);
+
+    if (srcSize < requiredSize)
+    {
+        if (err != TRDP_MARSHALLING_ERR)
+        {
+            printf("  %s: expected TRDP_MARSHALLING_ERR, got %d\n", name, (int)err);
+            failed = 1;
+        }
+        if (destination[wordCount] != sentinel)
+        {
+            poisonedValue = ((UINT32)source[lastOffset] << 24u)
+                            | ((UINT32)source[lastOffset + 1u] << 16u)
+                            | ((UINT32)source[lastOffset + 2u] << 8u)
+                            | (UINT32)source[lastOffset + 3u];
+            printf("  %s: incomplete element overwritten: 0x%08lx%s\n", name,
+                   (unsigned long)destination[wordCount],
+                   (destination[wordCount] == poisonedValue)
+                       ? " (decoded poison bytes beyond logical srcSize)" : "");
+            failed = 1;
+        }
+    }
+    else
+    {
+        if (err != TRDP_NO_ERR || outputSize != requiredSize)
+        {
+            printf("  %s: expected success and size %u, got error %d and size %u\n",
+                   name, (unsigned int)requiredSize, (int)err, (unsigned int)outputSize);
+            failed = 1;
+        }
+        if (comId == 3002u && destination[1] != 3u)
+        {
+            printf("  %s: decoded count differs from 3\n", name);
+            failed = 1;
+        }
+        for (index = 0u; index < 3u; ++index)
+        {
+            if (destination[wordCount - 2u + index] != expectedValues[index])
+            {
+                printf("  %s: decoded array element %u differs\n", name, (unsigned int)index);
+                failed = 1;
+            }
+        }
+    }
+
+    if (destination[0] != sentinel)
+    {
+        printf("  %s: leading destination canary changed\n", name);
+        failed = 1;
+    }
+    for (index = wordCount + 1u; index < sizeof(destination) / sizeof(destination[0]); ++index)
+    {
+        if (destination[index] != sentinel)
+        {
+            printf("  %s: trailing destination canary changed\n", name);
+            failed = 1;
+        }
+    }
+
+    printf("TRDP-01 %s: %s (srcSize=%u, error=%d)\n", name,
+           failed ? "FAIL" : "PASS", (unsigned int)srcSize, (int)err);
+    return failed;
+}
+
+static int testUnmarshallWireWidth(const char *name, UINT32 comId, UINT32 wireWidth, UINT32 nativeWidth)
+{
+    struct
+    {
+        UINT64 leadingCanary;
+        union
+        {
+            UINT8 uint8Values[2];
+            UINT16 uint16Values[2];
+            TIMEDATE48 timedate48Values[2];
+            UINT64 uint64Values[2];
+        } payload;
+        UINT64 trailingCanary;
+    } destination;
+    UINT8 source[16];
+    UINT8 untouched[sizeof(destination.payload)];
+    UINT8 canary[sizeof(UINT64)];
+    UINT32 srcSize = 2u * wireWidth - 1u;
+    UINT32 outputSize = 2u * nativeWidth;
+    UINT32 capacity = outputSize;
+    int failed = 0;
+    int poisonDecoded = 0;
+    int canariesIntact;
+    TRDP_ERR_T err;
+
+    memset(source, 0xA5, sizeof(source));
+    memset(source, 0x11, srcSize);
+    memset(&destination, 0xCD, sizeof(destination));
+    memset(untouched, 0xCD, sizeof(untouched));
+    memset(canary, 0xCD, sizeof(canary));
+
+    err = tau_unmarshall(gpRefCon, comId, source, srcSize,
+                         (UINT8 *)&destination.payload, &outputSize, NULL);
+
+    if (err != TRDP_MARSHALLING_ERR)
+    {
+        printf("  %s: expected TRDP_MARSHALLING_ERR, got %d\n", name, (int)err);
+        failed = 1;
+    }
+
+    switch (comId)
+    {
+        case 3003u:
+            poisonDecoded = (destination.payload.uint8Values[1] == 0xA5u);
+            break;
+        case 3004u:
+            poisonDecoded = (destination.payload.uint16Values[1] == 0x11A5u);
+            break;
+        case 3005u:
+            poisonDecoded = (destination.payload.timedate48Values[1].sec == 0x11111111u
+                             && destination.payload.timedate48Values[1].ticks == 0x11A5u);
+            break;
+        case 3006u:
+            poisonDecoded = (destination.payload.uint64Values[1]
+                             == (((UINT64)0x11111111u << 32u) | (UINT64)0x111111A5u));
+            break;
+        default:
+            failed = 1;
+            break;
+    }
+
+    if (memcmp(((UINT8 *)&destination.payload) + nativeWidth,
+               untouched + nativeWidth, nativeWidth) != 0)
+    {
+        printf("  %s: incomplete element overwritten%s\n", name,
+               poisonDecoded ? " (decoded poison byte beyond logical srcSize)" : "");
+        failed = 1;
+    }
+
+    canariesIntact = (memcmp(&destination.leadingCanary, canary, sizeof(canary)) == 0
+                     && memcmp(&destination.trailingCanary, canary, sizeof(canary)) == 0
+                     && memcmp(((UINT8 *)&destination.payload) + capacity,
+                               untouched + capacity, sizeof(untouched) - capacity) == 0);
+    if (!canariesIntact)
+    {
+        printf("  %s: destination canary changed\n", name);
+        failed = 1;
+    }
+
+    printf("TRDP-01 %s: %s (srcSize=%u, error=%d, canaries=%s)\n", name,
+           failed ? "FAIL" : "PASS", (unsigned int)srcSize, (int)err,
+           canariesIntact ? "intact" : "changed");
+    return failed;
+}
+
+static int testUnmarshallBounds(void)
+{
+    int failures = 0;
+
+    failures += testUnmarshallBoundsCase("fixed UINT32 array: last element absent", 3001u, 8u);
+    failures += testUnmarshallBoundsCase("fixed UINT32 array: one byte short", 3001u, 11u);
+    failures += testUnmarshallBoundsCase("fixed UINT32 array: exact size", 3001u, 12u);
+    failures += testUnmarshallBoundsCase("variable UINT32 array: only two of three elements", 3002u, 12u);
+    failures += testUnmarshallBoundsCase("variable UINT32 array: one byte short", 3002u, 15u);
+    failures += testUnmarshallBoundsCase("variable UINT32 array: exact size", 3002u, 16u);
+
+    failures += testUnmarshallWireWidth("fixed UINT8 array: one byte short", 3003u, 1u, (UINT32)sizeof(UINT8));
+    failures += testUnmarshallWireWidth("fixed UINT16 array: one byte short", 3004u, 2u, (UINT32)sizeof(UINT16));
+    failures += testUnmarshallWireWidth("fixed TIMEDATE48 array: one byte short", 3005u, 6u, (UINT32)sizeof(TIMEDATE48));
+    failures += testUnmarshallWireWidth("fixed UINT64 array: one byte short", 3006u, 8u, (UINT32)sizeof(UINT64));
+
+    return failures;
+}
+
+static int testDestinationCapacityCase(size_t capacity, UINT32 count, size_t width)
+{
+    UINT64 required = (UINT64)count * (UINT64)width;
+    BOOL8 expected = (BOOL8)(width != 0u && required <= (UINT64)capacity);
+    BOOL8 actual = tau_unmarshallHasDestinationSpace(capacity, count, width);
+
+    if (actual != expected)
+    {
+        printf("TRDP-02 capacity decision FAIL (capacity=%llu, count=%lu, width=%llu)\n",
+               (unsigned long long)capacity, (unsigned long)count, (unsigned long long)width);
+        return 1;
+    }
+    return 0;
+}
+
+static int testDestinationCapacity(void)
+{
+    static const UINT32 widths[] = {2u, 4u, 6u, 8u};
+    static const size_t capacities[] = {0u, 8u, UINT32_MAX};
+    size_t widthIndex;
+    size_t countIndex;
+    size_t capacityIndex;
+    UINT32 cases = 0u;
+    int failures = 0;
+
+    for (widthIndex = 0u; widthIndex < sizeof(widths) / sizeof(widths[0]); ++widthIndex)
+    {
+        UINT32 width = widths[widthIndex];
+        UINT32 last = UINT32_MAX / width;
+        UINT32 counts[] = {0u, 1u, 2u, last - 1u, last, last + 1u, last + 2u, UINT32_MAX};
+
+        for (countIndex = 0u; countIndex < sizeof(counts) / sizeof(counts[0]); ++countIndex)
+        {
+            UINT64 required = (UINT64)counts[countIndex] * (UINT64)width;
+
+            for (capacityIndex = 0u; capacityIndex < sizeof(capacities) / sizeof(capacities[0]); ++capacityIndex)
+            {
+                failures += testDestinationCapacityCase(capacities[capacityIndex], counts[countIndex], width);
+                ++cases;
+            }
+            if (required <= (UINT64)((size_t)-1))
+            {
+                size_t exact = (size_t)required;
+
+                failures += testDestinationCapacityCase(exact, counts[countIndex], width);
+                ++cases;
+                if (exact != 0u)
+                {
+                    failures += testDestinationCapacityCase(exact - 1u, counts[countIndex], width);
+                    ++cases;
+                }
+                if (exact < (size_t)-1)
+                {
+                    failures += testDestinationCapacityCase(exact + 1u, counts[countIndex], width);
+                    ++cases;
+                }
+            }
+        }
+    }
+    failures += testDestinationCapacityCase(0u, 0u, 0u);
+    failures += testDestinationCapacityCase(8u, 0u, 0u);
+    failures += testDestinationCapacityCase(0u, 1u, 0u);
+    failures += testDestinationCapacityCase(8u, 1u, 0u);
+    cases += 4u;
+    printf("TRDP-02 shared capacity decision: %s (%u cases)\n",
+           failures ? "FAIL" : "PASS", (unsigned int)cases);
+    return failures;
+}
+
+static size_t testDestinationAlignedOffset(const UINT8 *base, size_t offset, size_t alignment)
+{
+    size_t remainder = (size_t)(((uintptr_t)base + offset) % alignment);
+    return offset + ((remainder == 0u) ? 0u : alignment - remainder);
+}
+
+static TRDP_DATASET_T *testCreateDataset(UINT32 id, UINT16 elementCount)
+{
+    TRDP_DATASET_T *dataset = calloc(1u, sizeof(TRDP_DATASET_T)
+                                         + (size_t)elementCount * sizeof(TRDP_DATASET_ELEMENT_T));
+    if (dataset == NULL)
+    {
+        fprintf(stderr, "Unable to allocate test dataset %u\n", (unsigned int)id);
+        return NULL;
+    }
+    dataset->id = id;
+    dataset->numElement = elementCount;
+    return dataset;
+}
+
+static int testDestinationIntegration(const char *name, UINT32 type, UINT32 wireWidth,
+                                      UINT32 count, int shortCapacity)
+{
+    typedef struct { TIMEDATE48 member; } TEST_TIMEDATE48_ALIGNMENT_T;
+    typedef struct { TIMEDATE64 member; } TEST_TIMEDATE64_ALIGNMENT_T;
+    struct
+    {
+        UINT64 leadingCanary;
+        union
+        {
+            UINT16 uint16Value;
+            UINT32 uint32Value;
+            UINT64 uint64Value;
+            TIMEDATE48 timedate48Value;
+            TIMEDATE64 timedate64Value;
+            UINT8 bytes[4u * (sizeof(UINT64) + sizeof(TIMEDATE48) + sizeof(TIMEDATE64))];
+        } payload;
+        UINT64 trailingCanary;
+    } destination;
+    TRDP_DATASET_T *dataset = testCreateDataset(4001u, 1u);
+    TRDP_DATASET_T *cachedDataset = dataset;
+    UINT8 source[16];
+    UINT8 expected[sizeof(destination.payload)];
+    UINT8 canary[sizeof(UINT64)];
+    UINT8 *payload = destination.payload.bytes;
+    size_t alignment;
+    size_t offset = 0u;
+    UINT32 outputSize;
+    UINT32 index;
+    TRDP_ERR_T err;
+    int failed;
+
+    if (dataset == NULL)
+    {
+        return 1;
+    }
+    dataset->pElement[0].type = type;
+    dataset->pElement[0].size = count;
+    memset(&destination, 0xCD, sizeof(destination));
+    memset(expected, 0xCD, sizeof(expected));
+    memset(canary, 0xCD, sizeof(canary));
+    for (index = 0u; index < count * wireWidth; ++index)
+    {
+        source[index] = (UINT8)((index % wireWidth + 1u) * 0x11u);
+    }
+
+    switch (type)
+    {
+        case TRDP_UINT16: alignment = ALIGNOF(UINT16); break;
+        case TRDP_UINT32: alignment = ALIGNOF(UINT32); break;
+        case TRDP_TIMEDATE48: alignment = ALIGNOF(TEST_TIMEDATE48_ALIGNMENT_T); break;
+        case TRDP_TIMEDATE64: alignment = ALIGNOF(TEST_TIMEDATE64_ALIGNMENT_T); break;
+        default: alignment = ALIGNOF(UINT64); break;
+    }
+    for (index = 0u; index < count; ++index)
+    {
+        UINT16 value16 = (type == TRDP_UINT16) ? 0x1122u : 0x5566u;
+        UINT32 value32 = 0x11223344u;
+        UINT64 value64 = ((UINT64)0x11223344u << 32u) | (UINT64)0x55667788u;
+
+        offset = testDestinationAlignedOffset(payload, offset, alignment);
+        switch (type)
+        {
+            case TRDP_UINT16:
+                memcpy(expected + offset, &value16, sizeof(value16));
+                offset += sizeof(value16);
+                break;
+            case TRDP_UINT32:
+                memcpy(expected + offset, &value32, sizeof(value32));
+                offset += sizeof(value32);
+                break;
+            case TRDP_TIMEDATE48:
+                memcpy(expected + offset, &value32, sizeof(value32));
+                offset = testDestinationAlignedOffset(payload, offset + sizeof(value32), ALIGNOF(UINT16));
+                memcpy(expected + offset, &value16, sizeof(value16));
+                offset = testDestinationAlignedOffset(payload, offset + sizeof(value16), alignment);
+                break;
+            case TRDP_TIMEDATE64:
+                memcpy(expected + offset, &value32, sizeof(value32));
+                offset = testDestinationAlignedOffset(payload, offset + sizeof(value32), ALIGNOF(UINT32));
+                value32 = 0x55667788u;
+                memcpy(expected + offset, &value32, sizeof(value32));
+                offset += sizeof(value32);
+                break;
+            default:
+                memcpy(expected + offset, &value64, sizeof(value64));
+                offset += sizeof(value64);
+                break;
+        }
+    }
+    offset = testDestinationAlignedOffset(payload, offset, alignment);
+    outputSize = (UINT32)offset;
+    if (outputSize < count * wireWidth)
+    {
+        outputSize = count * wireWidth;
+    }
+    if (shortCapacity)
+    {
+        outputSize = count * wireWidth - 1u;
+        memset(expected, 0xCD, sizeof(expected));
+    }
+
+    err = tau_unmarshall(gpRefCon, dataset->id, source, count * wireWidth,
+                         payload, &outputSize, &cachedDataset);
+    failed = (err != (shortCapacity ? TRDP_PARAM_ERR : TRDP_NO_ERR)
+              || outputSize != (shortCapacity ? 0u : (UINT32)offset)
+              || memcmp(payload, expected, sizeof(expected)) != 0
+              || memcmp(&destination.leadingCanary, canary, sizeof(canary)) != 0
+              || memcmp(&destination.trailingCanary, canary, sizeof(canary)) != 0);
+    printf("TRDP-02 %s (%u elements, %s): %s (error=%d, output=%u)\n",
+           name, (unsigned int)count, shortCapacity ? "nominal capacity short" : "native capacity sufficient",
+           failed ? "FAIL" : "PASS", (int)err, (unsigned int)outputSize);
+    free(dataset);
+    return failed;
+}
+
+static int testUnmarshallDestinationCapacity(void)
+{
+    static const struct
+    {
+        const char *name;
+        UINT32 type;
+        UINT32 width;
+    } paths[] =
+    {
+        {"UINT16 destination", TRDP_UINT16, 2u},
+        {"UINT32 destination", TRDP_UINT32, 4u},
+        {"TIMEDATE48 destination", TRDP_TIMEDATE48, 6u},
+        {"TIMEDATE64 destination", TRDP_TIMEDATE64, 8u},
+        {"scalar UINT64 destination", TRDP_UINT64, 8u}
+    };
+    size_t pathIndex;
+    UINT32 count;
+    int failures = testDestinationCapacity();
+
+    for (pathIndex = 0u; pathIndex < sizeof(paths) / sizeof(paths[0]); ++pathIndex)
+    {
+        for (count = 1u; count <= 2u; ++count)
+        {
+            failures += testDestinationIntegration(paths[pathIndex].name, paths[pathIndex].type,
+                                                   paths[pathIndex].width, count, 1);
+            failures += testDestinationIntegration(paths[pathIndex].name, paths[pathIndex].type,
+                                                   paths[pathIndex].width, count, 0);
+        }
+    }
+    return failures;
+}
+
+static size_t testHardeningAlignment(UINT32 type)
+{
+    typedef struct { TIMEDATE48 member; } TEST_HARDENING_TIMEDATE48_T;
+    typedef struct { TIMEDATE64 member; } TEST_HARDENING_TIMEDATE64_T;
+
+    switch (type)
+    {
+        case TRDP_UINT16: return ALIGNOF(UINT16);
+        case TRDP_UINT32: return ALIGNOF(UINT32);
+        case TRDP_TIMEDATE48: return ALIGNOF(TEST_HARDENING_TIMEDATE48_T);
+        case TRDP_TIMEDATE64: return ALIGNOF(TEST_HARDENING_TIMEDATE64_T);
+        default: return ALIGNOF(UINT64);
+    }
+}
+
+static size_t testHardeningEndpoint(const UINT8 *base, size_t start, UINT32 type,
+                                   UINT32 count, int prefix, int suffix)
+{
+    size_t alignment = testHardeningAlignment(type);
+    size_t offset = testDestinationAlignedOffset(base, start, alignment);
+    UINT32 index;
+
+    if (prefix)
+    {
+        ++offset;
+    }
+    for (index = 0u; index < count; ++index)
+    {
+        offset = testDestinationAlignedOffset(base, offset, alignment);
+        switch (type)
+        {
+            case TRDP_UINT16:
+                offset += sizeof(UINT16);
+                break;
+            case TRDP_UINT32:
+                offset += sizeof(UINT32);
+                break;
+            case TRDP_TIMEDATE48:
+                offset = testDestinationAlignedOffset(base, offset + sizeof(UINT32), ALIGNOF(UINT16));
+                offset = testDestinationAlignedOffset(base, offset + sizeof(UINT16), alignment);
+                break;
+            case TRDP_TIMEDATE64:
+                offset = testDestinationAlignedOffset(base, offset + sizeof(UINT32), ALIGNOF(UINT32));
+                offset += sizeof(UINT32);
+                break;
+            default:
+#ifdef B_ENDIAN
+                offset += sizeof(UINT64);
+#else
+                offset += 8u;
+#endif
+                break;
+        }
+    }
+    if (suffix)
+    {
+        ++offset;
+    }
+    return testDestinationAlignedOffset(base, offset, alignment);
+}
+
+typedef struct
+{
+    UINT32 scenarioFailures[3];
+    UINT32 outsideWrites;
+    UINT32 rejectedOverruns;
+    UINT32 unexpectedFailures;
+} TEST_HARDENING_REPORT_T;
+
+static int testHardeningPath(const char *name, UINT32 type, UINT32 wireWidth,
+                            UINT32 count, int prefix, int suffix, UINT32 *pCases,
+                            TEST_HARDENING_REPORT_T *pReport)
+{
+    struct
+    {
+        UINT64 leadingCanary[2];
+        union
+        {
+            UINT16 uint16Value;
+            UINT32 uint32Value;
+            UINT64 uint64Value;
+            TIMEDATE48 timedate48Value;
+            TIMEDATE64 timedate64Value;
+            UINT8 bytes[8u * (sizeof(UINT64) + sizeof(TIMEDATE48) + sizeof(TIMEDATE64))];
+        } payload;
+        UINT64 trailingCanary[2];
+    } destination;
+    TRDP_DATASET_T *dataset = testCreateDataset(5001u, 3u);
+    TRDP_DATASET_T *cachedDataset = dataset;
+    UINT8 source[32];
+    UINT8 canary[sizeof(destination.leadingCanary)];
+    size_t alignment = testHardeningAlignment(type);
+    size_t start;
+    UINT32 wireSize = (UINT32)prefix + count * wireWidth + (UINT32)suffix;
+    int failures = 0;
+
+    if (dataset == NULL)
+    {
+        ++pReport->unexpectedFailures;
+        return 1;
+    }
+    for (start = 0u; start < 3u; ++start)
+    {
+        dataset->pElement[start].type = TRDP_UINT8;
+        dataset->pElement[start].size = 1u;
+    }
+    dataset->numElement = (UINT16)(1u + (UINT32)prefix + (UINT32)suffix);
+    dataset->pElement[prefix ? 1u : 0u].type = type;
+    dataset->pElement[prefix ? 1u : 0u].size = count;
+    memset(source, 0x11, sizeof(source));
+    memset(canary, 0xCD, sizeof(canary));
+
+    for (start = 0u; start < alignment; ++start)
+    {
+        size_t endpoint = testHardeningEndpoint(destination.payload.bytes, start, type, count, prefix, suffix);
+        size_t required = endpoint - start;
+        size_t capacity;
+
+        if (endpoint > sizeof(destination.payload) || wireSize > sizeof(source))
+        {
+            ++pReport->unexpectedFailures;
+            printf("Unmarshall destination hardening %s: physical test buffer too small\n", name);
+            free(dataset);
+            return failures + 1;
+        }
+        for (capacity = 1u; capacity <= required; ++capacity)
+        {
+            UINT32 outputSize = (UINT32)capacity;
+            TRDP_ERR_T expectedError = (capacity < required) ? TRDP_PARAM_ERR : TRDP_NO_ERR;
+            TRDP_ERR_T err;
+            size_t index;
+            size_t firstOutsideWrite = sizeof(destination.payload);
+            int canariesIntact;
+            int failed;
+
+            memset(&destination, 0xCD, sizeof(destination));
+            err = tau_unmarshall(gpRefCon, dataset->id, source, wireSize,
+                                 destination.payload.bytes + start, &outputSize, &cachedDataset);
+            for (index = start + capacity; index < sizeof(destination.payload); ++index)
+            {
+                if (destination.payload.bytes[index] != 0xCDu)
+                {
+                    firstOutsideWrite = index;
+                    break;
+                }
+            }
+            canariesIntact = (memcmp(destination.leadingCanary, canary, sizeof(canary)) == 0
+                              && memcmp(destination.trailingCanary, canary, sizeof(canary)) == 0);
+            for (index = 0u; index < start; ++index)
+            {
+                if (destination.payload.bytes[index] != 0xCDu)
+                {
+                    canariesIntact = 0;
+                }
+            }
+            failed = (err != expectedError || !canariesIntact
+                      || firstOutsideWrite != sizeof(destination.payload)
+                      || outputSize > capacity
+                      || (capacity == required && outputSize != required));
+            ++*pCases;
+            if (failed)
+            {
+                ++failures;
+                ++pReport->scenarioFailures[prefix ? 1u : (suffix ? 2u : 0u)];
+                if (firstOutsideWrite != sizeof(destination.payload))
+                {
+                    ++pReport->outsideWrites;
+                }
+                if (err == TRDP_PARAM_ERR && outputSize > capacity)
+                {
+                    ++pReport->rejectedOverruns;
+                }
+                if (capacity < required && canariesIntact
+                    && ((err == TRDP_NO_ERR && outputSize == required)
+                        || (suffix && err == TRDP_PARAM_ERR
+                            && outputSize == testHardeningEndpoint(destination.payload.bytes, start,
+                                                                  type, count, prefix, 0) - start)))
+                {
+                    continue;
+                }
+                ++pReport->unexpectedFailures;
+                printf("Unmarshall destination hardening %s UNEXPECTED FAIL (count=%u, prefix=%d, suffix=%d, start=%llu, "
+                       "capacity=%llu, wire=%u, native=%llu, expected=%d, error=%d, output=%u, "
+                       "outside=%s, canaries=%s)\n",
+                       name, (unsigned int)count, prefix, suffix, (unsigned long long)start,
+                       (unsigned long long)capacity, (unsigned int)wireSize, (unsigned long long)required,
+                       (int)expectedError, (int)err, (unsigned int)outputSize,
+                       firstOutsideWrite == sizeof(destination.payload) ? "untouched" : "MODIFIED",
+                       canariesIntact ? "intact" : "MODIFIED");
+            }
+        }
+    }
+    free(dataset);
+    return failures;
+}
+
+static int testUnmarshallDestinationHardening(void)
+{
+    static const struct
+    {
+        const char *name;
+        UINT32 type;
+        UINT32 width;
+    } paths[] =
+    {
+        {"UINT16", TRDP_UINT16, 2u},
+        {"UINT32", TRDP_UINT32, 4u},
+        {"TIMEDATE48", TRDP_TIMEDATE48, 6u},
+        {"TIMEDATE64", TRDP_TIMEDATE64, 8u},
+        {"scalar UINT64", TRDP_UINT64, 8u}
+    };
+    size_t pathIndex;
+    UINT32 count;
+    UINT32 cases = 0u;
+    int failures = 0;
+
+    for (pathIndex = 0u; pathIndex < sizeof(paths) / sizeof(paths[0]); ++pathIndex)
+    {
+        TEST_HARDENING_REPORT_T report = {{0u, 0u, 0u}, 0u, 0u, 0u};
+
+        for (count = 1u; count <= 2u; ++count)
+        {
+            failures += testHardeningPath(paths[pathIndex].name, paths[pathIndex].type,
+                                         paths[pathIndex].width, count, 0, 0, &cases, &report);
+            failures += testHardeningPath(paths[pathIndex].name, paths[pathIndex].type,
+                                         paths[pathIndex].width, count, 1, 0, &cases, &report);
+            failures += testHardeningPath(paths[pathIndex].name, paths[pathIndex].type,
+                                         paths[pathIndex].width, count, 0, 1, &cases, &report);
+        }
+        printf("Unmarshall destination hardening %s: "
+               "array native/entry alignment=%u, member alignment=%u, final padding/native storage=%u "
+               "(logical writes=%u, rejected output overruns=%u, unexpected=%u)\n",
+               paths[pathIndex].name, (unsigned int)report.scenarioFailures[0],
+               (unsigned int)report.scenarioFailures[1], (unsigned int)report.scenarioFailures[2],
+               (unsigned int)report.outsideWrites, (unsigned int)report.rejectedOverruns,
+               (unsigned int)report.unexpectedFailures);
+    }
+    printf("Unmarshall destination hardening: %s (%u cases, %d failures)\n",
+           failures ? "FAIL" : "PASS", (unsigned int)cases, failures);
+    return failures;
+}
+
+static int testUnmarshallPreflightArithmetic(void)
+{
+    static const struct
+    {
+        uintptr_t start;
+        uintptr_t end;
+        BOOL8 valid;
+        size_t span;
+    } spans[] =
+    {
+        {0u, 0u, TRUE, 0u},
+        {16u, 32u, TRUE, 16u},
+        {32u, 16u, FALSE, 0u},
+        {48u, 32u, FALSE, 0u},
+        {UINTPTR_MAX, UINTPTR_MAX, TRUE, 0u},
+        {UINTPTR_MAX - 1u, UINTPTR_MAX, TRUE, 1u},
+        {UINTPTR_MAX, 0u, FALSE, 0u},
+        {0u, UINTPTR_MAX, (BOOL8)(UINTPTR_MAX <= (size_t)-1), (size_t)UINTPTR_MAX}
+    };
+    static const struct
+    {
+        size_t capacity;
+        size_t offset;
+        UINT32 count;
+        size_t width;
+        BOOL8 valid;
+        size_t result;
+    } reservations[] =
+    {
+        {16u, 17u, 0u, 1u, FALSE, 17u},
+        {16u, (size_t)-1, 1u, 1u, FALSE, (size_t)-1},
+        {16u, 16u, 0u, 1u, TRUE, 16u},
+        {16u, 16u, 1u, 1u, FALSE, 16u},
+        {16u, 12u, 1u, 4u, TRUE, 16u},
+        {16u, 12u, 2u, 4u, FALSE, 12u},
+        {16u, 0u, 0u, 0u, FALSE, 0u},
+        {(size_t)-1, (size_t)-1, 0u, 1u, TRUE, (size_t)-1},
+        {(size_t)-1, (size_t)-1, 1u, 1u, FALSE, (size_t)-1},
+        {(size_t)-1, (size_t)-2, 1u, 1u, TRUE, (size_t)-1},
+        {16u, 0u, UINT32_MAX, 8u, FALSE, 0u}
+    };
+    static const struct
+    {
+        uintptr_t base;
+        size_t capacity;
+        size_t offset;
+        size_t alignment;
+        BOOL8 valid;
+        size_t result;
+    } alignments[] =
+    {
+        {0u, 0u, 0u, 0u, FALSE, 0u},
+        {0u, 16u, 17u, 4u, FALSE, 17u},
+        {0u, 16u, (size_t)-1, 4u, FALSE, (size_t)-1},
+        {UINTPTR_MAX, 1u, 1u, 1u, FALSE, 1u},
+        {UINTPTR_MAX - 3u, 3u, 3u, 1u, TRUE, 3u},
+        {UINTPTR_MAX - 3u, 4u, 4u, 1u, FALSE, 4u},
+        {UINTPTR_MAX, 1u, 0u, 2u, FALSE, 0u},
+        {UINTPTR_MAX - 1u, 1u, 0u, 2u, TRUE, 0u},
+        {1u, 2u, 0u, 4u, FALSE, 0u},
+        {1u, 3u, 0u, 4u, TRUE, 3u},
+        {0u, 4u, 4u, 4u, TRUE, 4u},
+        {1u, 4u, 4u, 4u, FALSE, 4u},
+        {0u, 8u, 1u, 3u, TRUE, 3u}
+    };
+    size_t caseIndex;
+    UINT32 cases = 0u;
+    int failures = 0;
+
+    for (caseIndex = 0u; caseIndex < sizeof(spans) / sizeof(spans[0]); ++caseIndex)
+    {
+        size_t span = 123u;
+        BOOL8 valid = tau_unmarshallAddressSpan(spans[caseIndex].start, spans[caseIndex].end, &span);
+
+        ++cases;
+        if (valid != spans[caseIndex].valid || span != (spans[caseIndex].valid ? spans[caseIndex].span : 123u))
+        {
+            ++failures;
+            printf("Unmarshall preflight arithmetic: address span case %u FAIL\n", (unsigned int)caseIndex);
+        }
+    }
+    for (caseIndex = 0u; caseIndex < sizeof(reservations) / sizeof(reservations[0]); ++caseIndex)
+    {
+        size_t offset = reservations[caseIndex].offset;
+        BOOL8 valid = tau_unmarshallReserveDestination(reservations[caseIndex].capacity, &offset,
+                                                       reservations[caseIndex].count, reservations[caseIndex].width);
+
+        ++cases;
+        if (valid != reservations[caseIndex].valid || offset != reservations[caseIndex].result)
+        {
+            ++failures;
+            printf("Unmarshall preflight arithmetic: reservation case %u FAIL\n", (unsigned int)caseIndex);
+        }
+    }
+    for (caseIndex = 0u; caseIndex < sizeof(alignments) / sizeof(alignments[0]); ++caseIndex)
+    {
+        size_t offset = alignments[caseIndex].offset;
+        BOOL8 valid = tau_unmarshallAlignDestination(alignments[caseIndex].base, alignments[caseIndex].capacity,
+                                                     &offset, alignments[caseIndex].alignment);
+
+        ++cases;
+        if (valid != alignments[caseIndex].valid || offset != alignments[caseIndex].result)
+        {
+            ++failures;
+            printf("Unmarshall preflight arithmetic: alignment case %u FAIL\n", (unsigned int)caseIndex);
+        }
+    }
+    printf("Unmarshall preflight arithmetic: %s (%u cases, %d failures)\n",
+           failures ? "FAIL" : "PASS", (unsigned int)cases, failures);
+    return failures;
+}
+
+static int testUnmarshallIncompleteSourceCase(const char *name, int nested, UINT32 sourceSize)
+{
+    static const UINT8 source[] =
+    {
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x01, 0x23, 0x45, 0x67
+    };
+    static const UINT32 decoded[] = {0x11223344u, 0x55667788u, 0x01234567u};
+    const UINT32 sentinel = 0xDEADC0DEu;
+    TRDP_DATASET_T *child = testCreateDataset(6002u, 1u);
+    TRDP_DATASET_T *parent = testCreateDataset(6001u, 2u);
+    TRDP_DATASET_T *cachedDataset = parent;
+    UINT32 destination[5];
+    UINT32 outputSize = 3u * (UINT32)sizeof(UINT32);
+    UINT32 expectedCount = (sourceSize == sizeof(source)) ? 3u : ((sourceSize >= 4u) ? 1u : 0u);
+    TRDP_ERR_T expectedError = (sourceSize == sizeof(source)) ? TRDP_NO_ERR : TRDP_MARSHALLING_ERR;
+    TRDP_ERR_T err;
+    UINT32 index;
+    int failed;
+
+    if (child == NULL || parent == NULL)
+    {
+        free(child);
+        free(parent);
+        return 1;
+    }
+    child->pElement[0].type = TRDP_UINT32;
+    child->pElement[0].size = 2u;
+    parent->pElement[0].type = TRDP_UINT32;
+    parent->pElement[0].size = 1u;
+    parent->pElement[1].type = TRDP_UINT32;
+    parent->pElement[1].size = 2u;
+    if (nested)
+    {
+        parent->pElement[1].type = child->id;
+        parent->pElement[1].size = 1u;
+        parent->pElement[1].pCachedDS = child;
+    }
+    for (index = 0u; index < sizeof(destination) / sizeof(destination[0]); ++index)
+    {
+        destination[index] = sentinel;
+    }
+    err = tau_unmarshall(gpRefCon, parent->id, (UINT8 *)source, sourceSize,
+                         (UINT8 *)&destination[1], &outputSize, &cachedDataset);
+    failed = (err != expectedError || outputSize != expectedCount * sizeof(UINT32)
+              || destination[0] != sentinel || destination[4] != sentinel);
+    for (index = 0u; index < 3u; ++index)
+    {
+        UINT32 expectedValue = (index < expectedCount) ? decoded[index] : sentinel;
+        if (destination[index + 1u] != expectedValue)
+        {
+            failed = 1;
+        }
+    }
+    printf("Unmarshall incomplete-source behavior %s: %s (error=%d, output=%u)\n",
+           name, failed ? "FAIL" : "PASS", (int)err, (unsigned int)outputSize);
+    free(child);
+    free(parent);
+    return failed;
+}
+
+static int testUnmarshallIncompleteSource(void)
+{
+    int failures = 0;
+
+    failures += testUnmarshallIncompleteSourceCase("top-level first primitive incomplete", 0, 3u);
+    failures += testUnmarshallIncompleteSourceCase("top-level later primitive incomplete", 0, 11u);
+    failures += testUnmarshallIncompleteSourceCase("nested primitive incomplete", 1, 11u);
+    failures += testUnmarshallIncompleteSourceCase("top-level exact source boundary", 0, 12u);
+    failures += testUnmarshallIncompleteSourceCase("nested exact source boundary", 1, 12u);
+    return failures;
+}
+
+static int testCalcDatasetSizeSourceBoundaryCase(const char *name,
+                                                 UINT32 identifier,
+                                                 int byComId,
+                                                 UINT32 srcSize,
+                                                 TRDP_ERR_T expectedError,
+                                                 UINT32 expectedSize)
+{
+    static const UINT8 fixedWire[] =
+    {
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x99, 0xAA, 0xBB, 0xCC
+    };
+    static const UINT8 variableWire[] =
+    {
+        0x00, 0x00, 0x00, 0x03,
+        0x11, 0x22, 0x33, 0x44,
+        0x55, 0x66, 0x77, 0x88,
+        0x99, 0xAA, 0xBB, 0xCC
+    };
+    UINT8 source[20];
+    const UINT8 *pWire = (identifier == 3001u || identifier == 3007u)
+                             ? fixedWire : variableWire;
+    UINT32 outputSize = 0u;
+    TRDP_ERR_T err;
+
+    memset(source, 0xA5, sizeof(source));
+    memcpy(source, pWire, (identifier == 3001u) ? sizeof(fixedWire) : sizeof(variableWire));
+
+    if (byComId)
+    {
+        err = tau_calcDatasetSizeByComId(gpRefCon, identifier, source, srcSize, &outputSize, NULL);
+    }
+    else
+    {
+        err = tau_calcDatasetSize(gpRefCon, identifier, source, srcSize, &outputSize, NULL);
+    }
+
+    if (err != expectedError || (err == TRDP_NO_ERR && outputSize != expectedSize))
+    {
+        printf("  %s: expected error %d and size %u, got error %d and size %u\n",
+               name, (int)expectedError, (unsigned int)expectedSize, (int)err,
+               (unsigned int)outputSize);
+        return 1;
+    }
+    return 0;
+}
+
+static int testCalcDatasetSizePoisonCase(const char *name, UINT32 identifier, int byComId)
+{
+    UINT8 zeroPoison[8];
+    UINT8 variedPoison[8];
+    UINT32 zeroSize = 0u;
+    UINT32 variedSize = 0u;
+    TRDP_ERR_T zeroErr;
+    TRDP_ERR_T variedErr;
+
+    memset(zeroPoison, 0, sizeof(zeroPoison));
+    memset(variedPoison, 0, sizeof(variedPoison));
+    variedPoison[4] = 0x01u;
+
+    if (byComId)
+    {
+        zeroErr = tau_calcDatasetSizeByComId(gpRefCon, identifier, zeroPoison, 2u, &zeroSize, NULL);
+        variedErr = tau_calcDatasetSizeByComId(gpRefCon, identifier, variedPoison, 2u, &variedSize, NULL);
+    }
+    else
+    {
+        zeroErr = tau_calcDatasetSize(gpRefCon, identifier, zeroPoison, 2u, &zeroSize, NULL);
+        variedErr = tau_calcDatasetSize(gpRefCon, identifier, variedPoison, 2u, &variedSize, NULL);
+    }
+
+    if (zeroErr != variedErr || zeroSize != variedSize)
+    {
+        printf("  %s: bytes beyond srcSize changed result (error %d / size %u vs error %d / size %u)\n",
+               name, (int)zeroErr, (unsigned int)zeroSize, (int)variedErr,
+               (unsigned int)variedSize);
+        return 1;
+    }
+    return 0;
+}
+
+static int testCalcDatasetSizeSourceBoundary(void)
+{
+    int failures = 0;
+
+    failures += testCalcDatasetSizeSourceBoundaryCase("fixed UINT32 array: one byte short",
+                                                       3001u, 0, 11u, TRDP_MARSHALLING_ERR, 0u);
+    failures += testCalcDatasetSizeSourceBoundaryCase("variable UINT32 array: one byte short",
+                                                       3002u, 1, 15u, TRDP_MARSHALLING_ERR, 0u);
+    failures += testCalcDatasetSizeSourceBoundaryCase("fixed UINT32 array: exact source size",
+                                                       3001u, 0, 12u, TRDP_NO_ERR, 12u);
+    failures += testCalcDatasetSizeSourceBoundaryCase("variable UINT32 array: exact source size",
+                                                       3002u, 1, 16u, TRDP_NO_ERR, 16u);
+    failures += testCalcDatasetSizePoisonCase("fixed-size element reads past logical source",
+                                               3007u, 0);
+    failures += testCalcDatasetSizePoisonCase("variable-size element reads past logical source",
+                                               3008u, 1);
+
+    printf("  size_unmarshall source-boundary tests: %s (%d failures)\n",
+           failures ? "FAIL" : "PASS", failures);
+    return failures;
+}
+
 static FILE* pLogFile = NULL;
 
 static void printLog(
     void* pRefCon,
     VOS_LOG_T   category,
-    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.µs"
+    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.ï¿½s"
     const CHAR8* pFile,
     UINT16      line,
     const CHAR8* pMsgStr)
@@ -1100,19 +2162,32 @@ static void printLog(
 int main(int argc, char* argv[])
 {
     TRDP_ERR_T  err;
+    int failures;
     static TRDP_MEM_CONFIG_T  memcfg = { NULL, RESERVED_MEMORY, PREALLOCATE };
 
     printf("%s: Version %s\t(%s - %s)\n%s\n", argv[0], APP_VERSION, __DATE__, __TIME__, APP_USE);
 
     err = tlc_init(printLog, NULL, &memcfg);
-    
-    err = tau_initMarshall((void *)&gpRefCon, sizeof(gComIdMap)/sizeof(TRDP_COMID_DSID_MAP_T), gComIdMap, 8, gDataSets);
+    if (err != TRDP_NO_ERR)
+    {
+        printf("tlc_init returns error %d\n", (int)err);
+        return 1;
+    }
+
+    err = tau_initMarshall((void *)&gpRefCon, sizeof(gComIdMap)/sizeof(TRDP_COMID_DSID_MAP_T), gComIdMap,
+                           sizeof(gDataSets)/sizeof(gDataSets[0]), gDataSets);
 
     if (err == TRDP_NO_ERR)
     {
-        return test1();
+        failures = test1();
+        failures += testUnmarshallBounds();
+        failures += testUnmarshallDestinationCapacity();
+        failures += testUnmarshallDestinationHardening();
+        failures += testUnmarshallPreflightArithmetic();
+        failures += testUnmarshallIncompleteSource();
+        failures += testCalcDatasetSizeSourceBoundary();
         //return test2();
+        return (failures != 0) ? 1 : 0;
     }
     return 1;
 }
-

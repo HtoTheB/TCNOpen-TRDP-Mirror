@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: tau_marshall.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: tau_marshall.c 2499 2026-12-02 12:37:29Z b-scherer $
  *
+ *      BS 2026-10-12: Ticket #481 Missing source-length check in unmarshalling of datasets
  *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
  *      SB 2021-08-09: Lint warnings
  *      BL 2020-08-12: Warning output moved (to before aligning source pointer on return from possible recursion)
@@ -51,6 +52,7 @@
 #include "vos_mem.h"
 
 #include "tau_marshall.h"
+#include "tau_marshall_private.h"
 
 /***********************************************************************************************************************
  * TYPEDEFS
@@ -690,6 +692,224 @@ static TRDP_ERR_T marshallDs (
  *
  */
 
+typedef struct
+{
+    uintptr_t destinationAddress;
+    size_t destinationCapacity;
+    size_t destinationOffset;
+    const UINT8 *pSource;
+    size_t sourceRemaining;
+    INT32 level;
+    BOOL8 incompleteSource;
+} TAU_UNMARSHALL_PREFLIGHT_T;
+
+static BOOL8 reserveUnmarshallDestination (
+    TAU_UNMARSHALL_PREFLIGHT_T *pPlan,
+    UINT32 count,
+    size_t width)
+{
+    return tau_unmarshallReserveDestination(pPlan->destinationCapacity, &pPlan->destinationOffset,
+                                            count, width);
+}
+
+static BOOL8 alignUnmarshallDestination (
+    TAU_UNMARSHALL_PREFLIGHT_T *pPlan,
+    size_t alignment)
+{
+    return tau_unmarshallAlignDestination(pPlan->destinationAddress, pPlan->destinationCapacity,
+                                          &pPlan->destinationOffset, alignment);
+}
+
+static BOOL8 reserveUnmarshallElement (
+    TAU_UNMARSHALL_PREFLIGHT_T *pPlan,
+    UINT32 type)
+{
+    switch (type)
+    {
+        case TRDP_BOOL8:
+        case TRDP_CHAR8:
+        case TRDP_INT8:
+        case TRDP_UINT8:
+            return reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT8));
+        case TRDP_UTF16:
+        case TRDP_INT16:
+        case TRDP_UINT16:
+            return (BOOL8)(alignUnmarshallDestination(pPlan, ALIGNOF(UINT16))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT16)));
+        case TRDP_INT32:
+        case TRDP_UINT32:
+        case TRDP_REAL32:
+        case TRDP_TIMEDATE32:
+            return (BOOL8)(alignUnmarshallDestination(pPlan, ALIGNOF(UINT32))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT32)));
+        case TRDP_TIMEDATE48:
+            return (BOOL8)(alignUnmarshallDestination(pPlan, ALIGNOF(TIMEDATE48_STRUCT_T))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT32))
+                           && alignUnmarshallDestination(pPlan, ALIGNOF(UINT16))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT16))
+                           && alignUnmarshallDestination(pPlan, ALIGNOF(TIMEDATE48_STRUCT_T)));
+        case TRDP_TIMEDATE64:
+            return (BOOL8)(alignUnmarshallDestination(pPlan, ALIGNOF(TIMEDATE64_STRUCT_T))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT32))
+                           && alignUnmarshallDestination(pPlan, ALIGNOF(UINT32))
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT32)));
+        default:
+            return (BOOL8)(alignUnmarshallDestination(pPlan, ALIGNOF(UINT64))
+#ifdef B_ENDIAN
+                           && reserveUnmarshallDestination(pPlan, 1u, sizeof(UINT64)));
+#else
+                           && reserveUnmarshallDestination(pPlan, 1u, 8u));
+#endif
+    }
+}
+
+static BOOL8 reserveUnmarshallElements (
+    TAU_UNMARSHALL_PREFLIGHT_T *pPlan,
+    UINT32 type,
+    UINT32 count)
+{
+    TAU_UNMARSHALL_PREFLIGHT_T next;
+    size_t stride;
+
+    if (count == 0u)
+    {
+        switch (type)
+        {
+            case TRDP_UTF16:
+            case TRDP_INT16:
+            case TRDP_UINT16:
+                return alignUnmarshallDestination(pPlan, ALIGNOF(UINT16));
+            case TRDP_INT32:
+            case TRDP_UINT32:
+            case TRDP_REAL32:
+            case TRDP_TIMEDATE32:
+                return alignUnmarshallDestination(pPlan, ALIGNOF(UINT32));
+            case TRDP_INT64:
+            case TRDP_UINT64:
+            case TRDP_REAL64:
+                return alignUnmarshallDestination(pPlan, ALIGNOF(UINT64));
+            default:
+                return TRUE;
+        }
+    }
+    if (!reserveUnmarshallElement(pPlan, type))
+    {
+        return FALSE;
+    }
+    if (count == 1u)
+    {
+        return TRUE;
+    }
+    next = *pPlan;
+    if (!reserveUnmarshallElement(&next, type))
+    {
+        return FALSE;
+    }
+    stride = next.destinationOffset - pPlan->destinationOffset;
+    return reserveUnmarshallDestination(pPlan, count - 1u, stride);
+}
+
+static TRDP_ERR_T preflightUnmarshallDs (
+    TAU_UNMARSHALL_PREFLIGHT_T *pPlan,
+    TRDP_DATASET_T *pDataset)
+{
+    UINT16 elementIndex;
+    UINT32 variableCount = 0u;
+    size_t alignment = maxAlignOfDSMember(pDataset);
+
+    if (++pPlan->level > TAU_MAX_DS_LEVEL)
+    {
+        return TRDP_STATE_ERR;
+    }
+    if (!alignUnmarshallDestination(pPlan, alignment))
+    {
+        return TRDP_PARAM_ERR;
+    }
+    for (elementIndex = 0u; elementIndex < pDataset->numElement && pPlan->sourceRemaining > 0u; ++elementIndex)
+    {
+        UINT32 type = pDataset->pElement[elementIndex].type;
+        UINT32 count = pDataset->pElement[elementIndex].size;
+        size_t wireWidth;
+        size_t wireBytes;
+
+        if (count == TRDP_VAR_SIZE)
+        {
+            count = variableCount;
+        }
+        if (type > (UINT32)TRDP_TYPE_MAX)
+        {
+            TRDP_DATASET_T *pNested = pDataset->pElement[elementIndex].pCachedDS;
+            UINT32 itemIndex;
+
+            if (pNested == NULL && count != 0u)
+            {
+                pNested = findDs(type);
+            }
+            if (pNested == NULL && count != 0u)
+            {
+                return TRDP_COMID_ERR;
+            }
+            for (itemIndex = 0u; itemIndex < count; ++itemIndex)
+            {
+                TRDP_ERR_T err = preflightUnmarshallDs(pPlan, pNested);
+                if (err != TRDP_NO_ERR || pPlan->incompleteSource)
+                {
+                    return err;
+                }
+            }
+            continue;
+        }
+        switch (type)
+        {
+            case TRDP_BOOL8:
+            case TRDP_CHAR8:
+            case TRDP_INT8:
+            case TRDP_UINT8: wireWidth = 1u; break;
+            case TRDP_UTF16:
+            case TRDP_INT16:
+            case TRDP_UINT16: wireWidth = 2u; break;
+            case TRDP_INT32:
+            case TRDP_UINT32:
+            case TRDP_REAL32:
+            case TRDP_TIMEDATE32: wireWidth = 4u; break;
+            case TRDP_TIMEDATE48: wireWidth = 6u; break;
+            case TRDP_TIMEDATE64:
+            case TRDP_INT64:
+            case TRDP_UINT64:
+            case TRDP_REAL64: wireWidth = 8u; break;
+            default: continue;
+        }
+        if (!reserveUnmarshallElements(pPlan, type, count))
+        {
+            return TRDP_PARAM_ERR;
+        }
+        if (count > pPlan->sourceRemaining / wireWidth)
+        {
+            pPlan->incompleteSource = TRUE;
+            return TRDP_NO_ERR;
+        }
+        wireBytes = (size_t)count * wireWidth;
+        if (count != 0u && wireWidth <= 4u)
+        {
+            size_t byteIndex;
+
+            variableCount = 0u;
+            for (byteIndex = wireBytes - wireWidth; byteIndex < wireBytes; ++byteIndex)
+            {
+                variableCount = (variableCount << 8u) | pPlan->pSource[byteIndex];
+            }
+        }
+        pPlan->pSource += wireBytes;
+        pPlan->sourceRemaining -= wireBytes;
+    }
+    if (!alignUnmarshallDestination(pPlan, alignment))
+    {
+        return TRDP_PARAM_ERR;
+    }
+    --pPlan->level;
+    return TRDP_NO_ERR;
+}
+
 static TRDP_ERR_T unmarshallDs (
     TAU_MARSHALL_INFO_T *pInfo,
     TRDP_DATASET_T      *pDataset)
@@ -699,6 +919,29 @@ static TRDP_ERR_T unmarshallDs (
     UINT32      var_size    = 0u;
     UINT8       *pSrc       = pInfo->pSrc;
     UINT8       *pDst       = pInfo->pDst;
+
+    if (pInfo->level == 0)
+    {
+        TAU_UNMARSHALL_PREFLIGHT_T plan;
+
+        plan.destinationAddress = (uintptr_t)pInfo->pDst;
+        if (!tau_unmarshallAddressSpan(plan.destinationAddress, (uintptr_t)pInfo->pDstEnd,
+                                       &plan.destinationCapacity)
+            || !tau_unmarshallAddressSpan((uintptr_t)pInfo->pSrc, (uintptr_t)pInfo->pSrcEnd,
+                                          &plan.sourceRemaining))
+        {
+            return TRDP_PARAM_ERR;
+        }
+        plan.destinationOffset = 0u;
+        plan.pSource = pInfo->pSrc;
+        plan.level = 0;
+        plan.incompleteSource = FALSE;
+        err = preflightUnmarshallDs(&plan, pDataset);
+        if (err != TRDP_NO_ERR)
+        {
+            return err;
+        }
+    }
 
     /* Restrict recursion */
     pInfo->level++;
@@ -760,6 +1003,11 @@ static TRDP_ERR_T unmarshallDs (
                        return TRDP_PARAM_ERR;
                    }
 
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc))
+                   {
+                       return TRDP_MARSHALLING_ERR;
+                   }
+
                    while (noOfItems-- > 0u)
                    {
                        var_size = *pSrc++;
@@ -773,9 +1021,16 @@ static TRDP_ERR_T unmarshallDs (
                {
                    UINT16 *pDst16 = (UINT16 *) alignePtr(pDst, ALIGNOF(UINT16));
 
-                   if ((pDst + noOfItems * 2u) > pInfo->pDstEnd)
+                   if ((uintptr_t) pDst > (uintptr_t) pInfo->pDstEnd
+                       || !tau_unmarshallHasDestinationSpace(
+                           (size_t) ((uintptr_t) pInfo->pDstEnd - (uintptr_t) pDst), noOfItems, 2u))
                    {
                        return TRDP_PARAM_ERR;
+                   }
+
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc) / 2u)
+                   {
+                       return TRDP_MARSHALLING_ERR;
                    }
 
                    while (noOfItems-- > 0u)
@@ -796,9 +1051,16 @@ static TRDP_ERR_T unmarshallDs (
                {
                    UINT32 *pDst32 = (UINT32 *) alignePtr(pDst, ALIGNOF(UINT32));
 
-                   if ((pDst + noOfItems * 4u) > pInfo->pDstEnd)
+                   if ((uintptr_t) pDst > (uintptr_t) pInfo->pDstEnd
+                       || !tau_unmarshallHasDestinationSpace(
+                           (size_t) ((uintptr_t) pInfo->pDstEnd - (uintptr_t) pDst), noOfItems, 4u))
                    {
                        return TRDP_PARAM_ERR;
+                   }
+
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc) / 4u)
+                   {
+                       return TRDP_MARSHALLING_ERR;
                    }
 
                    while (noOfItems-- > 0)
@@ -819,9 +1081,16 @@ static TRDP_ERR_T unmarshallDs (
                    UINT32   *pDst32;
                    UINT16   *pDst16;
 
-                   if (pDst + noOfItems * 6u > pInfo->pDstEnd)
+                   if ((uintptr_t) pDst > (uintptr_t) pInfo->pDstEnd
+                       || !tau_unmarshallHasDestinationSpace(
+                           (size_t) ((uintptr_t) pInfo->pDstEnd - (uintptr_t) pDst), noOfItems, 6u))
                    {
                        return TRDP_PARAM_ERR;
+                   }
+
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc) / 6u)
+                   {
+                       return TRDP_MARSHALLING_ERR;
                    }
 
                    while (noOfItems-- > 0)
@@ -845,9 +1114,16 @@ static TRDP_ERR_T unmarshallDs (
                    /*    This is not a base type but a structure    */
                    UINT32 *pDst32;
 
-                   if ((pDst + noOfItems * 8u) > pInfo->pDstEnd)
+                   if ((uintptr_t) pDst > (uintptr_t) pInfo->pDstEnd
+                       || !tau_unmarshallHasDestinationSpace(
+                           (size_t) ((uintptr_t) pInfo->pDstEnd - (uintptr_t) pDst), noOfItems, 8u))
                    {
                        return TRDP_PARAM_ERR;
+                   }
+
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc) / 8u)
+                   {
+                       return TRDP_MARSHALLING_ERR;
                    }
 
                    while (noOfItems-- > 0u)
@@ -872,9 +1148,16 @@ static TRDP_ERR_T unmarshallDs (
                case TRDP_UINT64:
                case TRDP_REAL64:
                {
-                   if (pDst + noOfItems * 8u > pInfo->pDstEnd)
+                   if ((uintptr_t) pDst > (uintptr_t) pInfo->pDstEnd
+                       || !tau_unmarshallHasDestinationSpace(
+                           (size_t) ((uintptr_t) pInfo->pDstEnd - (uintptr_t) pDst), noOfItems, 8u))
                    {
                        return TRDP_PARAM_ERR;
+                   }
+
+                   if (noOfItems > (size_t) (pInfo->pSrcEnd - pSrc) / 8u)
+                   {
+                       return TRDP_MARSHALLING_ERR;
                    }
 
                    unpackedCopy64((UINT8 * *) &pSrc, &pDst, noOfItems);
@@ -938,10 +1221,52 @@ static TRDP_ERR_T size_unmarshall (
     for (lIndex = 0u; (lIndex < pDataset->numElement) && (pInfo->pSrcEnd > pInfo->pSrc); ++lIndex)
     {
         UINT32 noOfItems = pDataset->pElement[lIndex].size;
+        UINT32 srcWidth = 0u;
 
         if (TRDP_VAR_SIZE == noOfItems) /* variable size    */
         {
             noOfItems = var_size;
+        }
+
+        if (pDataset->pElement[lIndex].type <= (UINT32) TRDP_TYPE_MAX && noOfItems > 0u)
+        {
+            switch (pDataset->pElement[lIndex].type)
+            {
+               case TRDP_BOOL8:
+               case TRDP_CHAR8:
+               case TRDP_INT8:
+               case TRDP_UINT8:
+                   srcWidth = 1u;
+                   break;
+               case TRDP_UTF16:
+               case TRDP_INT16:
+               case TRDP_UINT16:
+                   srcWidth = 2u;
+                   break;
+               case TRDP_INT32:
+               case TRDP_UINT32:
+               case TRDP_REAL32:
+               case TRDP_TIMEDATE32:
+                   srcWidth = 4u;
+                   break;
+               case TRDP_TIMEDATE48:
+                   srcWidth = 6u;
+                   break;
+               case TRDP_TIMEDATE64:
+               case TRDP_INT64:
+               case TRDP_UINT64:
+               case TRDP_REAL64:
+                   srcWidth = 8u;
+                   break;
+               default:
+                   break;
+            }
+
+            if (srcWidth != 0u
+                && noOfItems > (UINT32)(pInfo->pSrcEnd - pSrc) / srcWidth)
+            {
+                return TRDP_MARSHALLING_ERR;
+            }
         }
 
         /*    Is this a composite type?    */
@@ -982,7 +1307,10 @@ static TRDP_ERR_T size_unmarshall (
                case TRDP_UINT8:
                {
                    /*    possible variable source size    */
-                   var_size = *pSrc;
+                   if (noOfItems > 0u)
+                   {
+                       var_size = *pSrc;
+                   }
 
                    while (noOfItems-- > 0u)
                    {
@@ -998,7 +1326,10 @@ static TRDP_ERR_T size_unmarshall (
                    UINT16 *pDst16 = (UINT16 *) alignePtr(pDst, ALIGNOF(UINT16));
 
                    /*    possible variable source size    */
-                   var_size = vos_ntohs(*(UINT16 *)pSrc);
+                   if (noOfItems > 0u)
+                   {
+                       var_size = vos_ntohs(*(UINT16 *)pSrc);
+                   }
 
                    while (noOfItems-- > 0u)
                    {
@@ -1016,7 +1347,10 @@ static TRDP_ERR_T size_unmarshall (
                    UINT32 *pDst32 = (UINT32 *) alignePtr(pDst, ALIGNOF(UINT32));
 
                    /*    possible variable source size    */
-                   var_size = vos_ntohl(*(UINT32 *)pSrc);
+                   if (noOfItems > 0u)
+                   {
+                       var_size = vos_ntohl(*(UINT32 *)pSrc);
+                   }
 
                    while (noOfItems-- > 0u)
                    {
