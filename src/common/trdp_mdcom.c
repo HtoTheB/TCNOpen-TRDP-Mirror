@@ -18,7 +18,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: trdp_mdcom.c 2501 2026-12-02 13:31:35Z b-scherer $
+ * $Id: trdp_mdcom.c 2502 2026-12-02 13:41:41Z b-scherer $
  *
  *      BS 2026-10-19: Ticket #484 Excessive memory allocation when receiving MD packets
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
@@ -1173,11 +1173,17 @@ static TRDP_ERR_T trdp_mdRecvTCPPacket (TRDP_SESSION_PT appHandle, VOS_SOCK_T md
         {
             /* Get the rest of the message length */
             dataSize = vos_ntohl(pElement->pPacket->frameHead.datasetLength);
-
-            readDataSize        = trdp_packetSizeMD(dataSize - sizeof(MD_HEADER_T));
+            
             pElement->grossSize = trdp_packetSizeMD(dataSize);
             pElement->dataSize  = dataSize;
-            dataSize = pElement->grossSize - sizeof(MD_HEADER_T);
+            dataSize     = pElement->grossSize - sizeof(MD_HEADER_T);
+            readDataSize = dataSize;
+            
+            /* Include the wire padding required to align the MD payload to 4 bytes. */
+            if ((readDataSize & 0x3u) != 0u)
+            {
+                readDataSize += 4u - (readDataSize & 0x3u);
+            }
         }
         else
         {
