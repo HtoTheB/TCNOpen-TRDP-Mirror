@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: trdp_pdcom.c 2505 2026-12-02 16:59:49Z b-scherer $
+* $Id: trdp_pdcom.c 2506 2026-12-02 17:09:56Z b-scherer $
 *
+*      BS 2026-10-23: Ticket #476 Corrected stale result-code propagation in queued PD pre-send callbacks
 *      BS 2026-10-23: Ticket #479 No separate PD and pull/reply sequence counters in callbacks
 *      BS 2026-10-21: Ticket #475 Failure to update sequence counter if sequence counter is small but not zero
 *      BS 2026-10-14: Ticket #483 Uninitialized buffer data when receiving PD packets
@@ -604,7 +605,7 @@ TRDP_ERR_T  trdp_pdSendQueued (
                         theMessage.replyComId   = vos_ntohl(iterPD->pFrame->frameHead.replyComId);
                         theMessage.replyIpAddr  = vos_ntohl(iterPD->pFrame->frameHead.replyIpAddress);
                         theMessage.pUserRef     = iterPD->pUserRef; /* User reference given with the local subscribe? */
-                        theMessage.resultCode   = err;
+                        theMessage.resultCode   = TRDP_NO_ERR;
 
                         iterPD->pfCbFunction(appHandle->pdDefault.pRefCon,
                                              appHandle,
