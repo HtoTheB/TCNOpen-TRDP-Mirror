@@ -18,8 +18,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: trdp_mdcom.c 2452 2024-06-26 15:34:32Z ahweiss $
+ * $Id: trdp_mdcom.c 2501 2026-12-02 13:31:35Z b-scherer $
  *
+ *      BS 2026-10-19: Ticket #484 Excessive memory allocation when receiving MD packets
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-06-25: Ticket #440 etbTopoCnt and opTrnTopoCnt values in TRDP_MSG_MP/TRDP_MSG_MQ/TRDP_MSG_ME
  *     AHW 2024-06-19: Ticket #459 'Me' shall be send to the port the related request was coming from
@@ -869,11 +870,22 @@ static TRDP_ERR_T trdp_mdCheck (TRDP_SESSION_PT appHandle,
 
     /* size shall be in MIN..MAX */
     /* Min size is sizeof(MD_HEADER_T) because in case of no data no further data and data crc32 are added */
-    if ( packetSize < (sizeof(MD_HEADER_T)) ||
-         packetSize > TRDP_MAX_MD_PACKET_SIZE ||
-         l_datasetLength > TRDP_MAX_MD_PACKET_SIZE )
+    if (packetSize < sizeof(MD_HEADER_T)
+        || packetSize > TRDP_MAX_MD_PACKET_SIZE)
     {
-        vos_printLog(VOS_LOG_ERROR, "MDframe size error (%u)\n", packetSize);
+        vos_printLog(
+            VOS_LOG_ERROR,
+            "MD frame size error: received %u bytes\n",
+            packetSize);
+        err = TRDP_WIRE_ERR;
+    }
+    else if (l_datasetLength > TRDP_MAX_MD_DATA_SIZE)
+    {
+        vos_printLog(
+            VOS_LOG_ERROR,
+            "MD dataset length error: declared %u bytes, maximum %u bytes\n",
+            l_datasetLength,
+            TRDP_MAX_MD_DATA_SIZE);
         err = TRDP_WIRE_ERR;
     }
 
@@ -1132,22 +1144,21 @@ static TRDP_ERR_T trdp_mdRecvTCPPacket (TRDP_SESSION_PT appHandle, VOS_SOCK_T md
             size = storedHeader + readSize;
 
             if ( err == TRDP_NO_ERR
-                 && (appHandle->uncompletedTCP[socketIndex] != NULL)
-                 && (size >= sizeof(MD_HEADER_T))
-                 && appHandle->uncompletedTCP[socketIndex]->pPacket != NULL )     /* BL: Prevent NULL pointer access */
+                 && (size >= sizeof(MD_HEADER_T)) )
             {
-                if ( trdp_mdCheck(appHandle, &pElement->pPacket->frameHead, size, CHECK_HEADER_ONLY) == TRDP_NO_ERR )
+                if ( trdp_mdCheck(appHandle, &pElement->pPacket->frameHead, size, CHECK_HEADER_ONLY) != TRDP_NO_ERR )
+                {
+                    vos_printLogStr(VOS_LOG_INFO, "TCP MD header check failed\n");
+                    return TRDP_NODATA_ERR;
+                }
+                if ( (appHandle->uncompletedTCP[socketIndex] != NULL)
+                     && (appHandle->uncompletedTCP[socketIndex]->pPacket != NULL) )
                 {
                     /* Uncompleted Header, completed. Save some parameters in the uncompletedTCP structure */
                     appHandle->uncompletedTCP[socketIndex]->pPacket->frameHead.datasetLength =
                         pElement->pPacket->frameHead.datasetLength;
                     appHandle->uncompletedTCP[socketIndex]->pPacket->frameHead.frameCheckSum =
                         pElement->pPacket->frameHead.frameCheckSum;
-                }
-                else
-                {
-                    vos_printLogStr(VOS_LOG_INFO, "TCP MD header check failed\n");
-                    return TRDP_NODATA_ERR;
                 }
             }
         }
