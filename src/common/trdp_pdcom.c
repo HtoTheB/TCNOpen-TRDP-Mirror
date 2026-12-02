@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: trdp_pdcom.c 2504 2026-12-02 16:45:27Z b-scherer $
+* $Id: trdp_pdcom.c 2505 2026-12-02 16:59:49Z b-scherer $
 *
+*      BS 2026-10-23: Ticket #479 No separate PD and pull/reply sequence counters in callbacks
 *      BS 2026-10-21: Ticket #475 Failure to update sequence counter if sequence counter is small but not zero
 *      BS 2026-10-14: Ticket #483 Uninitialized buffer data when receiving PD packets
 *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
@@ -434,7 +435,7 @@ TRDP_ERR_T  trdp_pdSendElement (
                 theMessage.etbTopoCnt   = vos_ntohl(iterPD->pFrame->frameHead.etbTopoCnt);
                 theMessage.opTrnTopoCnt = vos_ntohl(iterPD->pFrame->frameHead.opTrnTopoCnt);
                 theMessage.msgType      = (TRDP_MSG_T) vos_ntohs(iterPD->pFrame->frameHead.msgType);
-                theMessage.seqCount     = iterPD->curSeqCnt;
+                theMessage.seqCount     = vos_ntohl(iterPD->pFrame->frameHead.sequenceCounter);
                 theMessage.protVersion  = vos_ntohs(iterPD->pFrame->frameHead.protocolVersion);
                 theMessage.replyComId   = vos_ntohl(iterPD->pFrame->frameHead.replyComId);
                 theMessage.replyIpAddr  = vos_ntohl(iterPD->pFrame->frameHead.replyIpAddress);
@@ -598,7 +599,7 @@ TRDP_ERR_T  trdp_pdSendQueued (
                         theMessage.etbTopoCnt   = vos_ntohl(iterPD->pFrame->frameHead.etbTopoCnt);
                         theMessage.opTrnTopoCnt = vos_ntohl(iterPD->pFrame->frameHead.opTrnTopoCnt);
                         theMessage.msgType      = (TRDP_MSG_T) vos_ntohs(iterPD->pFrame->frameHead.msgType);
-                        theMessage.seqCount     = iterPD->curSeqCnt;
+                        theMessage.seqCount     = vos_ntohl(iterPD->pFrame->frameHead.sequenceCounter);
                         theMessage.protVersion  = vos_ntohs(iterPD->pFrame->frameHead.protocolVersion);
                         theMessage.replyComId   = vos_ntohl(iterPD->pFrame->frameHead.replyComId);
                         theMessage.replyIpAddr  = vos_ntohl(iterPD->pFrame->frameHead.replyIpAddress);

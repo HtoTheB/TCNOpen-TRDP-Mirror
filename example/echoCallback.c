@@ -15,8 +15,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright NewTec GmbH, 2019. All rights reserved.
  *
- * $Id: echoCallback.c 2400 2023-07-13 16:30:12Z peter-liesner $
+ * $Id: echoCallback.c 2505 2026-12-02 16:59:49Z b-scherer $
  *
+ *      BS 2026-10-23: Enhanced app to support test of ticket #479
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08-09: Compiler warnings
@@ -56,7 +57,9 @@
 /* We use dynamic memory    */
 #define RESERVED_MEMORY     1000000
 
-#define APP_VERSION         "2.0"
+#define THREAD_DELAY 1000u
+
+#define APP_VERSION         "2.1"
 
 #define GBUFFER_SIZE        128
 CHAR8   gBuffer[GBUFFER_SIZE]       = "Hello World";
@@ -102,6 +105,10 @@ void dbgOut (
     UINT16      LineNumber,
     const CHAR8 *pMsgStr)
 {
+    // Skip debug messages
+    if (category >= VOS_LOG_DBG)
+        return;
+    
     const char *catStr[] = {"**Error:", "Warning:", "   Info:", "  Debug:", "   User:"};
     printf("%s %s %s:%d %s",
            pTime,
@@ -122,10 +129,10 @@ static void *receiverThread (void * arg)
     TRDP_FDS_T      fileDesc;
     INT32           noDesc = 0;
 
-    while (vos_threadDelay(0u) == VOS_NO_ERR)   /* this is a cancelation point! */
+    while (vos_threadDelay(THREAD_DELAY) == VOS_NO_ERR)   /* this is a cancelation point! */
     {
         FD_ZERO(&fileDesc);
-        result = tlp_getInterval(sessionhandle, &interval, &fileDesc, &noDesc);
+        result = tlp_getInterval(sessionhandle, &interval, &fileDesc, (TRDP_SOCK_T *) &noDesc);
         if (result != TRDP_NO_ERR)
         {
             vos_printLog(VOS_LOG_WARNING, "tlp_getInterval failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
@@ -151,10 +158,10 @@ static void *transceiverMDThread (void * arg)
     TRDP_FDS_T      fileDesc;
     INT32           noDesc = 0;
 
-    while (vos_threadDelay(0u) == VOS_NO_ERR)   /* this is a cancelation point! */
+    while (vos_threadDelay(THREAD_DELAY) == VOS_NO_ERR)   /* this is a cancelation point! */
     {
         FD_ZERO(&fileDesc);
-        result = tlm_getInterval(sessionhandle, &interval, &fileDesc, &noDesc);
+        result = tlm_getInterval(sessionhandle, &interval, &fileDesc, (TRDP_SOCK_T *) &noDesc);
         if (result != TRDP_NO_ERR)
         {
             vos_printLog(VOS_LOG_WARNING, "tlm_getInterval failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
@@ -211,7 +218,7 @@ void myMDcallBack (
  *  @param[in]      dataSize        pointer to data size
  *  @retval         none
  */
-void myPDcallBack (
+void myPDrecvCallBack (
     void                    *pRefCon,
     TRDP_APP_SESSION_T      appHandle,
     const TRDP_PD_INFO_T    *pMsg,
@@ -223,7 +230,7 @@ void myPDcallBack (
     switch (pMsg->resultCode)
     {
        case TRDP_NO_ERR:
-           vos_printLog(VOS_LOG_USR, "> ComID %d received\n", pMsg->comId);
+           vos_printLog(VOS_LOG_INFO, "> ComID %d received\n", pMsg->comId);
            if (pData)
            {
                memcpy(gInputBuffer, pData,
@@ -234,17 +241,29 @@ void myPDcallBack (
 
        case TRDP_TIMEOUT_ERR:
            /* The application can decide here if old data shall be invalidated or kept    */
-           vos_printLog(VOS_LOG_USR, "> Packet timed out (ComID %d, SrcIP: %s)\n",
+           vos_printLog(VOS_LOG_ERROR, "> Packet timed out (ComID %d, SrcIP: %s)\n",
                   pMsg->comId,
                   vos_ipDotted(pMsg->srcIpAddr));
            memset(gBuffer, 0, GBUFFER_SIZE);
            break;
        default:
-           vos_printLog(VOS_LOG_USR, "> Error on packet received (ComID %d), err = %d\n",
+           vos_printLog(VOS_LOG_ERROR, "> Packet received (ComID %d), err = %d\n",
                   pMsg->comId,
                   pMsg->resultCode);
            break;
     }
+}
+
+void myPDsendCallBack (
+    void                    *pRefCon,
+    TRDP_APP_SESSION_T      appHandle,
+    const TRDP_PD_INFO_T    *pMsg,
+    UINT8                   *pData,
+    UINT32                  dataSize)
+{
+    vos_printLog(VOS_LOG_INFO, "> %s message sent with seqCount %d\n", 
+        pMsg->msgType == TRDP_MSG_PD ? "PD" : (pMsg->msgType == TRDP_MSG_PP ? "PP" : "Unknown"), 
+        pMsg->seqCount);
 }
 
 /* Print a sensible usage message */
@@ -257,6 +276,7 @@ void usage (const char *appName)
            "-t target IP address\n"
            "-c expecting comID\n"
            "-s sending comID\n"
+           "-a enabling callback on PD sending\n"
            "-v print version and quit\n"
            );
 }
@@ -273,7 +293,7 @@ int main (int argc, char * *argv)
     TRDP_SUB_T              subHandle;  /*    Our identifier to the subscription        */
     TRDP_PUB_T              pubHandle;  /*    Our identifier to the publication         */
     TRDP_ERR_T              err;
-    TRDP_PD_CONFIG_T        pdConfiguration = {myPDcallBack, NULL, TRDP_PD_DEFAULT_SEND_PARAM, TRDP_FLAGS_CALLBACK,
+    TRDP_PD_CONFIG_T        pdConfiguration = {myPDrecvCallBack, NULL, TRDP_PD_DEFAULT_SEND_PARAM, TRDP_FLAGS_CALLBACK,
                                                10000000, TRDP_TO_SET_TO_ZERO, 0};
     TRDP_MD_CONFIG_T        mdConfiguration = {myMDcallBack, NULL, TRDP_MD_DEFAULT_SEND_PARAM, TRDP_FLAGS_CALLBACK,
                                                 0u, 0u, 0u, 0u, 0u, 0u, 0u};
@@ -281,6 +301,7 @@ int main (int argc, char * *argv)
     TRDP_MEM_CONFIG_T       dynamicConfig   = {NULL, RESERVED_MEMORY, {0}};
     TRDP_PROCESS_CONFIG_T   processConfig   = {"Me", "", "", TRDP_PROCESS_DEFAULT_CYCLE_TIME, 0u, TRDP_OPTION_BLOCK, 0u};
     int                     rv = 0;
+    int                     enableCallback = 0;
     unsigned int            ip[4];
     UINT32                  destIP = 0;
     int                     ch;
@@ -295,7 +316,7 @@ int main (int argc, char * *argv)
         return 1;
     }
 
-    while ((ch = getopt(argc, argv, "t:o:c:s:h?v")) != -1)
+    while ((ch = getopt(argc, argv, "t:o:c:s:ah?v")) != -1)
     {
         switch (ch)
         {
@@ -339,6 +360,11 @@ int main (int argc, char * *argv)
                    exit(1);
                }
                destIP = (ip[3] << 24) | (ip[2] << 16) | (ip[1] << 8) | ip[0];
+               break;
+           }
+           case 'a':
+           {    /*  enable callback on PD sending */
+               enableCallback = 1;
                break;
            }
            case 'v':    /*  version */
@@ -450,7 +476,7 @@ int main (int argc, char * *argv)
 
     err = tlp_publish(  appHandle,                  /*    our application identifier    */
                         &pubHandle,                 /*    our pulication identifier     */
-                        NULL, NULL,
+                        NULL, enableCallback ? myPDsendCallBack : NULL,
                         0u,
                         comId_Out,                  /*    ComID to send                 */
                         0u,                         /*    local consist only            */
