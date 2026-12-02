@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: trdp_pdcom.c 2500 2026-12-02 12:55:44Z b-scherer $
+* $Id: trdp_pdcom.c 2504 2026-12-02 16:45:27Z b-scherer $
 *
+*      BS 2026-10-21: Ticket #475 Failure to update sequence counter if sequence counter is small but not zero
 *      BS 2026-10-14: Ticket #483 Uninitialized buffer data when receiving PD packets
 *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
 *      CK 2024-12-13: Ticket #468 Fix regarding KEEP behaviour after PD Timeout
@@ -850,11 +851,8 @@ TRDP_ERR_T  trdp_pdReceive (
                 pExistingElement->numMissed += newSeqCnt - pExistingElement->curSeqCnt - 1u;
             }
 
-            /* Store last received sequence counter here, too (pd_get et. al. may access it).   */
-            if ((newSeqCnt == 0) || (newSeqCnt > pExistingElement->curSeqCnt))   /* #394 */
-            {
-                pExistingElement->curSeqCnt = newSeqCnt;
-            }
+            /* Store the sequence counter of the accepted PD sample.   */
+            pExistingElement->curSeqCnt = newSeqCnt;
 
             /*  This might have not been set!   */
             {
