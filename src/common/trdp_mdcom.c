@@ -18,8 +18,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: trdp_mdcom.c 2502 2026-12-02 13:41:41Z b-scherer $
+ * $Id: trdp_mdcom.c 2503 2026-12-02 13:56:59Z b-scherer $
  *
+ *      BS 2026-10-30: Ticket #477 Corrected concurrent MD/TCP connection handling and partial-header reassembly
  *      BS 2026-10-19: Ticket #484 Excessive memory allocation when receiving MD packets
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-06-25: Ticket #440 etbTopoCnt and opTrnTopoCnt values in TRDP_MSG_MP/TRDP_MSG_MQ/TRDP_MSG_ME
@@ -1132,6 +1133,14 @@ static TRDP_ERR_T trdp_mdRecvTCPPacket (TRDP_SESSION_PT appHandle, VOS_SOCK_T md
             /* If we have read some data before, read the rest */
             readSize        = sizeof(MD_HEADER_T) - appHandle->uncompletedTCP[socketIndex]->grossSize;
             storedHeader    = appHandle->uncompletedTCP[socketIndex]->grossSize;
+
+            /*
+             * Restore the partial header saved for this TCP connection.
+             * The shared receive buffer may have been reused by another connection.
+             */
+            memcpy(&pElement->pPacket->frameHead,
+                &appHandle->uncompletedTCP[socketIndex]->pPacket->frameHead,
+                storedHeader);
         }
 
         if ( readSize > 0u )
@@ -1210,9 +1219,9 @@ static TRDP_ERR_T trdp_mdRecvTCPPacket (TRDP_SESSION_PT appHandle, VOS_SOCK_T md
                     return TRDP_MEM_ERR;
                 }
                 /*  Swap the pointers ...  */
-                memcpy(((UINT8 *)&pBigData->frameHead) + storedHeader,
-                       ((UINT8 *)&pElement->pPacket->frameHead) + storedHeader,
-                       readSize);
+                  memcpy(&pBigData->frameHead,
+                      &pElement->pPacket->frameHead,
+                      sizeof(MD_HEADER_T));
 
                 vos_memFree(pElement->pPacket);
                 pElement->pPacket = pBigData;
@@ -2701,7 +2710,8 @@ void  trdp_mdCheckListenSocks (
             VOS_FD_SET(appHandle->tcpFd.listen_sd, (VOS_FDS_T *)&rfds); /*lint !e573 !e505
                                                                  signed/unsigned division in macro /
                                                                  Redundant left argument to comma */
-            if (vos_sockCmp(appHandle->tcpFd.listen_sd, highDesc) == 1)
+            if ((highDesc == VOS_INVALID_SOCKET)
+                || (vos_sockCmp(highDesc, appHandle->tcpFd.listen_sd) == -1))
             {
                 highDesc = appHandle->tcpFd.listen_sd;
             }
@@ -2719,7 +2729,8 @@ void  trdp_mdCheckListenSocks (
                 VOS_FD_SET(appHandle->ifaceMD[lIndex].sock, (VOS_FDS_T *)&rfds); /*lint !e573 !e505
                                                                         signed/unsigned division in macro /
                                                                         Redundant left argument to comma */
-                if (vos_sockCmp(highDesc, appHandle->ifaceMD[lIndex].sock) == -1)
+                if ((highDesc == VOS_INVALID_SOCKET)
+                    || (vos_sockCmp(highDesc, appHandle->ifaceMD[lIndex].sock) == -1))
                 {
                     highDesc = appHandle->ifaceMD[lIndex].sock;
                 }
@@ -2828,84 +2839,39 @@ void  trdp_mdCheckListenSocks (
                     err = (TRDP_ERR_T) vos_sockSetOptions(new_sd, &trdp_sock_opt);
                     if (err != TRDP_NO_ERR)
                     {
+                        (void) vos_sockClose(new_sd);
                         continue;
                     }
                 }
 
                 /* There is one more socket to manage */
 
-                /* Compare with the sockets stored in the socket list */
                 {
                     INT32   socketIndex;
-                    BOOL8   socketFound = FALSE;
 
-                    for (socketIndex = 0; socketIndex < trdp_getCurrentMaxSocketCnt(TRDP_SOCK_MD_UDP); socketIndex++)
+                    /* Save the new socket in the ifaceMD.
+                       On receiving MD data on this connection, a listener will be searched and a receive
+                       session instantiated. The socket/connection will be closed when the session has finished.
+                     */
+                    err = trdp_requestSocket(
+                            appHandle->ifaceMD,
+                            appHandle->mdDefault.tcpPort,
+                            &appHandle->mdDefault.sendParam,
+                            appHandle->realIP,
+                            0,
+                            0,
+                            TRDP_SOCK_MD_TCP,
+                            TRDP_OPTION_NONE,
+                            TRUE,
+                            new_sd,
+                            &socketIndex,
+                            newIp);
+
+                    if (err != TRDP_NO_ERR)
                     {
-                        if ((appHandle->ifaceMD[socketIndex].sock != VOS_INVALID_SOCKET)
-                            && (appHandle->ifaceMD[socketIndex].type == TRDP_SOCK_MD_TCP)
-                            && (appHandle->ifaceMD[socketIndex].tcpParams.cornerIp == newIp)
-                            && (appHandle->ifaceMD[socketIndex].rcvMostly == TRUE))
-                        {
-                            vos_printLog(VOS_LOG_INFO, "New socket accepted from the same device (Ip = %u)\n", newIp);
-
-                            if (appHandle->ifaceMD[socketIndex].usage > 0)
-                            {
-                                vos_printLog(
-                                    VOS_LOG_INFO,
-                                    "The new socket accepted from the same device (Ip = %u), won't be removed, because it is still in use\n",
-                                    newIp);
-                                socketFound = TRUE;
-                                break;
-                            }
-
-                            if (VOS_FD_ISSET(appHandle->ifaceMD[socketIndex].sock, (VOS_FDS_T *) pRfds)) /*lint !e573 !e505
-                                                                                                signed/unsigned division in macro /
-                                                                                                Redundant left argument to comma */
-                            {
-                                /* Decrement the Ready descriptors counter */
-                                (*pCount)--;
-                                VOS_FD_CLR(appHandle->ifaceMD[socketIndex].sock, (VOS_FDS_T *) pRfds); /*lint !e502 !e573 !e505
-                                                                                                signed/unsigned division
-                                                                                                in macro */
-                            }
-
-
-                            /* Close the old socket */
-                            appHandle->ifaceMD[socketIndex].tcpParams.morituri = TRUE;
-
-                            /* Manage the socket pool (update the socket) */
-                            trdp_mdCloseSessions(appHandle, socketIndex, new_sd, TRUE);
-
-                            socketFound = TRUE;
-                            break;
-                        }
-                    }
-
-                    if (socketFound == FALSE)
-                    {
-                        /* Save the new socket in the ifaceMD.
-                           On receiving MD data on this connection, a listener will be searched and a receive
-                           session instantiated. The socket/connection will be closed when the session has finished.
-                         */
-                        err = trdp_requestSocket(
-                                appHandle->ifaceMD,
-                                appHandle->mdDefault.tcpPort,
-                                &appHandle->mdDefault.sendParam,
-                                appHandle->realIP,
-                                0,
-                                0,
-                                TRDP_SOCK_MD_TCP,
-                                TRDP_OPTION_NONE,
-                                TRUE,
-                                new_sd,
-                                &socketIndex,
-                                newIp);
-
-                        if (err != TRDP_NO_ERR)
-                        {
-                            vos_printLog(VOS_LOG_ERROR, "trdp_requestSocket() failed (Err: %d, Port: %d)\n",
-                                         err, (UINT32)appHandle->mdDefault.tcpPort);
-                        }
+                        vos_printLog(VOS_LOG_ERROR, "trdp_requestSocket() failed (Err: %d, Port: %d)\n",
+                                     err, (UINT32)appHandle->mdDefault.tcpPort);
+                        (void) vos_sockClose(new_sd);
                     }
                 }
 

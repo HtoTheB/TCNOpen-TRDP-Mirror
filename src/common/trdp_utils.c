@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: trdp_utils.c 2476 2025-04-09 15:36:19Z ahweiss $
+* $Id: trdp_utils.c 2503 2026-12-02 13:56:59Z b-scherer $
 *
+*      BS 2026-10-30: Ticket #477 Fix socket reuse lookup to require no supplied socket and a valid pool entry
 *      PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
 *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
 *     AHW 2023-06-08: Ticket #435 Cleanup VLAN and TSN options at different places
@@ -1021,7 +1022,8 @@ TRDP_ERR_T  trdp_requestSocket (
             err = TRDP_NO_ERR;
             goto err_exit;
         }
-        else if ((iface[lIndex].sock != VOS_INVALID_SOCKET)
+        else if ((useSocket == VOS_INVALID_SOCKET)
+                 && (iface[lIndex].sock != VOS_INVALID_SOCKET)
                  && !((mcGroup != 0u) && (bindAddr != iface[lIndex].bindAddr))  /* do not use if multicast and different iface specified! */
                  && ((bindAddr == 0) || (iface[lIndex].bindAddr == bindAddr))
                  && (iface[lIndex].type == type)
