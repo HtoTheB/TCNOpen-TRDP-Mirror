@@ -1,0 +1,33 @@
+<Project>
+
+  <PropertyGroup>
+    <TrdpVersionScript>$(MSBuildThisFileDirectory)..\scripts\trdp_version.py</TrdpVersionScript>
+  </PropertyGroup>
+
+  <Target Name="DetermineTrdpVersion"
+          BeforeTargets="ClCompile">
+
+    <Exec Command="python &quot;$(TrdpVersionScript)&quot; --compiler msvc"
+          ConsoleToMSBuild="true"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput"
+              ItemName="TrdpVersionOutput" />
+    </Exec>
+
+    <PropertyGroup>
+      <TrdpVersionDefines>@(TrdpVersionOutput)</TrdpVersionDefines>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(TrdpVersionDefines)' != ''">
+      <ClCompile Update="@(ClCompile)">
+        <AdditionalOptions>$(TrdpVersionDefines) %(ClCompile.AdditionalOptions)</AdditionalOptions>
+      </ClCompile>
+    </ItemGroup>
+
+    <Message Condition="'$(TrdpVersionDefines)' != ''"
+             Text="TRDP development version: $(TrdpVersionDefines)"
+             Importance="High" />
+
+  </Target>
+
+</Project>

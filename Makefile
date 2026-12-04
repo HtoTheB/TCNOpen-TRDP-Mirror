@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2492 2026-11-27 13:28:01Z b-scherer $
+#// $Id: Makefile 2510 2026-12-04 14:07:12Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -9,6 +9,7 @@
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-12-04: Added automatic SVN revision based versioning for trunk builds
 #// BS 2026-11-27: Added missing module printOwnStatistics for building test applications
 #// PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
 #// PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -25,21 +26,34 @@
 #//	BL 2017-05-08: 64 bit OSX config added
 #//	BL 2016-02-11: Ticket #88 Cleanup makefiles, remove dependencies on external libraries
 
+# Targets which do not require build configuration
+NO_VERSION_TARGETS := clean distclean unconfig help %_config
+
+# Explicit goals other than the non-build targets.
+BUILD_GOALS := $(filter-out $(NO_VERSION_TARGETS),$(MAKECMDGOALS))
+
 MAKEFLAGS += --quiet
 
-#// Support for POSIX and VXWORKS, set buildsettings and config first!
+# Support for POSIX and VXWORKS, set buildsettings and config first!
  .EXPORT_ALL_VARIABLES:
+
 # Check if configuration is present
 ifeq (config/config.mk,$(wildcard config/config.mk)) 
-# load target specific configuration
-include config/config.mk
+    # load target specific configuration
+    include config/config.mk
+endif
+
+ifeq ($(OS),Windows_NT)
+    PYTHON ?= python
+    NULLDEV := NUL
+else
+    PYTHON ?= python3
+    NULLDEV := /dev/null
 endif
 
 include rules.mk
 
 MD = mkdir -p
-	
-CFLAGS += -D$(TARGET_OS)
 
 # Set paths
 INCPATH += -I src/api
@@ -85,7 +99,6 @@ TRDP_OPT_OBJS += trdp_xml.o \
 		tau_tti.o \
 		tau_ctrl.o
 
-
 # Set LINT Objects
 LINT_OBJECTS = trdp_stats.lob\
 		vos_utils.lob \
@@ -101,91 +114,115 @@ LINT_OBJECTS = trdp_stats.lob\
 		tlm_if.lob \
 		trdp_stats.lob
 
-# Set LDFLAGS
-LDFLAGS += -L $(OUTDIR)
-
-# Enable / disable MD Support
-# by default MD_SUPPORT is always enabled (in current state)
-ifeq ($(MD_SUPPORT),0)
-	CFLAGS += -DMD_SUPPORT=0
-else
-	TRDP_OBJS += trdp_mdcom.o
-	TRDP_OBJS += tlm_if.o
-	CFLAGS += -DMD_SUPPORT=1
-endif
-
 ifeq ($(DEBUG), TRUE)
-	OUTDIR = bld/output/$(ARCH)-dbg
+    OUTDIR = bld/output/$(ARCH)-dbg
 else
-	OUTDIR = bld/output/$(ARCH)-rel
-endif
-
-# Enable / Disable realtime scheduling (posix only)
-ifeq ($(RT_THREADS), 1)
-CFLAGS += -DRT_THREADS
+    OUTDIR = bld/output/$(ARCH)-rel
 endif
 
 # Set LINT result outdir now after OUTDIR is known
 LINT_OUTDIR  = $(OUTDIR)/lint
-  
-# Enable / disable Debug
-ifeq ($(DEBUG),TRUE)
-	CFLAGS += -g3 -O -DDEBUG
-	LDFLAGS += -g3
-	# Display the strip command and do not execute it
-	STRIP = @$(ECHO) "do NOT strip: "
-else
-	CFLAGS += -Os  -DNO_DEBUG
-endif
 
 TARGETS = outdir libtrdp
 
 ifneq ($(TARGET_OS),VXWORKS)
-	TARGETS += example test pdtest mdtest xml vlan marshall
+    TARGETS += example test pdtest mdtest xml vlan marshall
 else
-	TARGETS += vtests
+    TARGETS += vtests
 endif
 
-ifeq ($(SOA_SUPPORT),1)
-	TRDP_OPT_OBJS   += tau_so_if.o
-	CFLAGS += -DSOA_SUPPORT
-#	Option: Building with service orientation support!
+# Evaluate build configuration if
+# - no explicit target was given ("make"), or
+# - at least one actual build target was requested.
+ifneq ($(or $(BUILD_GOALS),$(if $(MAKECMDGOALS),,default)),)
+    
+    CFLAGS += -D$(TARGET_OS)
+    LDFLAGS += -L $(OUTDIR)
+    
+    # Enable / disable Debug
+    ifeq ($(DEBUG),TRUE)
+        CFLAGS += -g3 -O -DDEBUG
+        LDFLAGS += -g3
+        # Display the strip command and do not execute it
+        STRIP = @$(ECHO) "do NOT strip: "
+    else
+        CFLAGS += -Os  -DNO_DEBUG
+    endif
+    
+    # Enable / disable MD Support
+    # by default MD_SUPPORT is always enabled (in current state)
+    ifeq ($(MD_SUPPORT),0)
+        CFLAGS += -DMD_SUPPORT=0
+    else
+        TRDP_OBJS += trdp_mdcom.o
+        TRDP_OBJS += tlm_if.o
+        CFLAGS += -DMD_SUPPORT=1
+    endif
+    
+    # Enable / disable realtime scheduling (posix only)
+    ifeq ($(RT_THREADS), 1)
+        CFLAGS += -DRT_THREADS
+    endif
+    
+    # Enable / disable SOA support (service oriented architecture)
+    ifeq ($(SOA_SUPPORT),1)
+        TRDP_OPT_OBJS   += tau_so_if.o
+        CFLAGS += -DSOA_SUPPORT
+    endif
+    
+    ifeq ($(PD_UNICAST_SUPPORT),1)
+        CFLAGS += -DPD_UNICAST_SUPPORT
+    endif
+    
+    # Enable /disable TSN support (requires: RT_THREADS)
+    ifeq ($(TSN_SUPPORT),1)
+        TARGETS += tsn vlan
+        # Additional sources for TSN support
+        VOS_OBJS += vos_sockTSN.o
+        CFLAGS += -DTSN_SUPPORT
+        CFLAGS += -DRT_THREADS
+    endif
+    
+    ifeq ($(HIGH_PERF_INDEXED),1)
+        TARGETS += highperf
+        TRDP_OBJS += trdp_pdindex.o
+        CFLAGS += -DHIGH_PERF_INDEXED
+    #   Option: Building high performance stack
+    endif
+    
+    ifeq ($(HIGH_PERF_BASE2),1)
+        CFLAGS += -DHIGH_PERF_BASE2
+    #   Option for HIGH_PERF_INDEXED only: switch from base 10 to base 2
+    endif
+    
+    # Determine TRDP development version.
+    # Python is optional; otherwise the version from trdp_private.h is used.
+    
+    PYTHON_AVAILABLE := $(shell $(PYTHON) --version >$(NULLDEV) 2>&1 && echo yes)
+    
+    ifeq ($(PYTHON_AVAILABLE),yes)
+        TRDP_VERSION_DEFINES := $(shell $(PYTHON) scripts/trdp_version.py --compiler gcc)
+    else
+        TRDP_VERSION_DEFINES :=
+    endif
+    
+    ifneq ($(strip $(TRDP_VERSION_DEFINES)),)
+        $(info TRDP development version: $(TRDP_VERSION_DEFINES))
+    
 endif
 
-ifeq ($(PD_UNICAST_SUPPORT),1)
-	CFLAGS += -DPD_UNICAST_SUPPORT
-endif
-
-ifeq ($(TSN_SUPPORT),1)
-	TARGETS += tsn vlan
-	# Additional sources for TSN support
-	VOS_OBJS += vos_sockTSN.o
-	CFLAGS += -DTSN_SUPPORT
-	CFLAGS += -DRT_THREADS
-#	Option: Building with TSN support (requires: RT_THREADS)
-endif
-
-ifeq ($(HIGH_PERF_INDEXED),1)
-	TARGETS += highperf
-	TRDP_OBJS += trdp_pdindex.o
-	CFLAGS += -DHIGH_PERF_INDEXED
-#	Option: Building high performance stack
-endif
-
-ifeq ($(HIGH_PERF_BASE2),1)
-	CFLAGS += -DHIGH_PERF_BASE2
-#	Option for HIGH_PERF_INDEXED only: switch from base 10 to base 2
-endif
+CFLAGS += $(TRDP_VERSION_DEFINES)
+endif # actual build requested
 
 # Do a full build
 ifeq ($(FULL_BUILD), 1)
-	TRDP_OBJS += $(TRDP_OPT_OBJS)
+    TRDP_OBJS += $(TRDP_OPT_OBJS)
 endif
 
 all:	$(TARGETS)
 
 debug:
-	rm -rf bld/* test/logs/*
+	$(RM) -r bld/* test/logs/*
 	make DEBUG=TRUE all
 
 outdir:
@@ -559,8 +596,8 @@ $(OUTDIR)/mdDataLength: $(OUTDIR)/libtrdp.a mdDataLengthTest.c
 #
 ###############################################################################
 clean:
-	rm -f -r bld/*
-	rm -f -r doc/latex/*
+	$(RM) -r bld/*
+	$(RM) -r doc/latex/*
 
 unconfig:
 	-$(RM) config/config.mk

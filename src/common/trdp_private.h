@@ -15,7 +15,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
- * $Id: trdp_private.h 2507 2026-12-02 17:21:48Z b-scherer $
+ * $Id: trdp_private.h 2510 2026-12-04 14:07:12Z b-scherer $
  *
  *     AHW 2025-03-28: Ticket #472 Add option for a preconfigured ECSP address
  *      PL 2023-10-13: Ticket #443 tlc_if: tlc_reinitSession doesn't perform multicast socket join for MD sockets listed in MDListenQueue
@@ -73,9 +73,9 @@
 /* The TRDP version can be predefined as CFLAG   */
 #ifndef TRDP_VERSION
 #define TRDP_VERSION    3
-#define TRDP_RELEASE    0
-#define TRDP_UPDATE     25
-#define TRDP_EVOLUTION  07              /* Evolution > 0 denotes trunk! */
+#define TRDP_RELEASE    1
+#define TRDP_UPDATE     0
+#define TRDP_EVOLUTION  255      /* 255 denotes a development build; build system derives UPDATE/EVOLUTION from SVN revision */
 #endif
 
 /* Version as a string, this can also be for example 1.2.3.4.RC1 */
