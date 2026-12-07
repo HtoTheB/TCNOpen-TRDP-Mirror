@@ -18,8 +18,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: trdp_mdcom.c 2511 2026-12-07 13:51:10Z b-scherer $
+ * $Id: trdp_mdcom.c 2512 2026-12-07 13:55:34Z b-scherer $
  *
+ *      BS 2026-12-07: Ticket #487 TCP 'Me' is sent on a new connection instead of the connection the request was received on
  *      BS 2026-10-30: Ticket #477 Corrected concurrent MD/TCP connection handling and partial-header reassembly
  *      BS 2026-10-19: Ticket #484 Excessive memory allocation when receiving MD packets
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
