@@ -18,7 +18,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: trdp_mdcom.c 2503 2026-12-02 13:56:59Z b-scherer $
+ * $Id: trdp_mdcom.c 2511 2026-12-07 13:51:10Z b-scherer $
  *
  *      BS 2026-10-30: Ticket #477 Corrected concurrent MD/TCP connection handling and partial-header reassembly
  *      BS 2026-10-19: Ticket #484 Excessive memory allocation when receiving MD packets
@@ -1929,6 +1929,13 @@ static TRDP_ERR_T trdp_mdSendME (TRDP_SESSION_PT appHandle, MD_HEADER_T *pH, INT
 
             trdp_mdSetSessionTimeout(pSenderElement); /* the ->interval timestruct is already memset to zero */
 
+            /* On TCP, 'Me' is sent on the connection the request was received on:
+               no new socket, no connect() */
+            if ((pSenderElement->pktFlags & TRDP_FLAGS_TCP) != 0)
+            {
+                pSenderElement->socketIdx = mdElement->socketIdx;
+            }
+
             errv = trdp_mdConnectSocket(appHandle,                          /* #261 send param removed */
                                         pSenderElement->addr.srcIpAddr,
                                         pSenderElement->addr.destIpAddr,
@@ -1936,6 +1943,10 @@ static TRDP_ERR_T trdp_mdSendME (TRDP_SESSION_PT appHandle, MD_HEADER_T *pH, INT
                                         pSenderElement);
             if ( errv == TRDP_NO_ERR )
             {
+                if ((pSenderElement->pktFlags & TRDP_FLAGS_TCP) != 0)
+                {
+                    pSenderElement->tcpParameters.doConnect = FALSE;
+                }
                 trdp_mdFillStateElement(TRDP_MSG_ME, pSenderElement);
 
                 memcpy(pSenderElement->sessionID, pH->sessionID, TRDP_SESS_ID_SIZE);
@@ -2097,6 +2108,8 @@ static TRDP_ERR_T  trdp_mdRecv (
     if (isTCP)
     {
         appHandle->pMDRcvEle->addr.srcIpAddr = appHandle->ifaceMD[sockIndex].tcpParams.cornerIp;
+        /* remember the connection the request was received on, 'Me' shall be sent back on it */
+        appHandle->pMDRcvEle->socketIdx = (INT32) sockIndex;
     }
 
     state = TRDP_ST_RX_REQ_W4AP_REPLY;
