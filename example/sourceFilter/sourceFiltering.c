@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright NewTec GmbH, 2018. All rights reserved.
  * 
- * $Id: sourceFiltering.c 2400 2023-07-13 16:30:12Z peter-liesner $
+ * $Id: sourceFiltering.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08-09: Compiler warnings
@@ -321,7 +322,7 @@ int main (int argc, char * *argv)
     while (1)
     {
         TRDP_FDS_T rfds;
-        INT32 noDesc;
+        TRDP_SOCK_T noDesc;
         TRDP_TIME_T tv = {0, 0};
         const TRDP_TIME_T   max_tv  = {1, 0};
         const TRDP_TIME_T   min_tv  = {0, 10000};

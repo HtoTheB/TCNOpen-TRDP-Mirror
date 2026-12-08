@@ -1,0 +1,33 @@
+#//
+#// $Id: MINGW_X86_64_config 2513 2026-12-08 11:20:46Z b-scherer $
+#//
+#// DESCRIPTION    Config file to make TRDP for Windows x86_64 target
+#//
+#// AUTHOR         Alstom SA
+#//
+#// This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0 
+#// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/
+#// Copyright Alstom SA or its subsidiaries and others, 2026. All rights reserved.
+#//
+
+#
+# Windows x86_64 cross compilation using MinGW-w64
+#
+
+ARCH = mingw-x86_64
+TARGET_VOS = windows
+TARGET_OS = WIN64
+
+TCPATH =
+TCPREFIX = x86_64-w64-mingw32-
+TCPOSTFIX =
+
+CFLAGS += -Wall -m64 -fno-builtin -fsigned-char -DL_ENDIAN
+CFLAGS += -Wno-unknown-pragmas
+
+LDFLAGS += -lws2_32 -liphlpapi -lnetapi32
+
+MD_SUPPORT = 1
+#PD_UNICAST_SUPPORT = 1
+#TSN_SUPPORT = 1
+#SOA_SUPPORT = 1

@@ -15,10 +15,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: api_test_3.c 2493 2026-11-27 13:56:09Z b-scherer $
+ * $Id: api_test_3.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
@@ -259,7 +260,8 @@ static void *receiverThreadPD (void *pArg)
     TRDP_ERR_T  result;
     TRDP_TIME_T interval = {0, 0};
     TRDP_FDS_T  fileDesc;
-    INT32       noDesc = 0;
+    TRDP_SOCK_T highDesc;
+    INT32       readyDesc = 0;
 
     TRDP_THREAD_SESSION_T *pSession = (TRDP_THREAD_SESSION_T *) pArg;
     /*
@@ -272,16 +274,19 @@ static void *receiverThreadPD (void *pArg)
            (vos_threadDelay(0u) == VOS_NO_ERR))   /* this is a cancelation point! */
     {
         FD_ZERO(&fileDesc);
-        result = tlp_getInterval(pSession->appHandle, &interval, &fileDesc, &noDesc);
+        result = tlp_getInterval(pSession->appHandle, &interval, &fileDesc, &highDesc);
         if (result != TRDP_NO_ERR)
         {
             vos_printLog(VOS_LOG_ERROR, "tlp_getInterval failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
         }
-        noDesc  = vos_select(noDesc, &fileDesc, NULL, NULL, &interval);
-        result  = tlp_processReceive(pSession->appHandle, &fileDesc, &noDesc);
-        if ((result != TRDP_NO_ERR) && (result != TRDP_BLOCK_ERR))
+        readyDesc  = vos_select(highDesc, &fileDesc, NULL, NULL, &interval);
+        if (readyDesc > 0)
         {
-            vos_printLog(VOS_LOG_ERROR, "tlp_processReceive failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
+            result  = tlp_processReceive(pSession->appHandle, &fileDesc, &readyDesc);
+            if ((result != TRDP_NO_ERR) && (result != TRDP_BLOCK_ERR))
+            {
+                vos_printLog(VOS_LOG_ERROR, "tlp_processReceive failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
+            }
         }
     }
     /* vos_printLogStr(VOS_LOG_USR, "...receiver thread stopped\n"); */
@@ -311,7 +316,8 @@ static void *transceiverThreadMD (void *pArg)
     TRDP_ERR_T  result;
     TRDP_TIME_T interval = {0, 0};
     TRDP_FDS_T  fileDesc;
-    INT32       noDesc = 0;
+    TRDP_SOCK_T highDesc;
+    INT32       readyDesc = 0;
 
     TRDP_THREAD_SESSION_T *pSession = (TRDP_THREAD_SESSION_T *) pArg;
     /*
@@ -322,16 +328,19 @@ static void *transceiverThreadMD (void *pArg)
            (vos_threadDelay(0u) == VOS_NO_ERR)*/)   /* this is a cancelation point! */
     {
         FD_ZERO(&fileDesc);
-        result = tlm_getInterval(pSession->appHandle, &interval, &fileDesc, &noDesc);
+        result = tlm_getInterval(pSession->appHandle, &interval, &fileDesc, &highDesc);
         if (result != TRDP_NO_ERR)
         {
             vos_printLog(VOS_LOG_ERROR, "tlm_getInterval failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
         }
-        noDesc  = vos_select(noDesc, &fileDesc, NULL, NULL, &interval);
-        result  = tlm_process(pSession->appHandle, &fileDesc, &noDesc);
-        if ((result != TRDP_NO_ERR) && (result != TRDP_BLOCK_ERR))
+        readyDesc  = vos_select(highDesc, &fileDesc, NULL, NULL, &interval);
+        if (readyDesc > 0)
         {
-            vos_printLog(VOS_LOG_ERROR, "tlm_process failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
+            result  = tlm_process(pSession->appHandle, &fileDesc, &readyDesc);
+            if ((result != TRDP_NO_ERR) && (result != TRDP_BLOCK_ERR))
+            {
+                vos_printLog(VOS_LOG_ERROR, "tlm_process failed: %s\n", vos_getErrorString((VOS_ERR_T) result));
+            }
         }
     }
     return NULL;

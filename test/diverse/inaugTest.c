@@ -13,8 +13,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: inaugTest.c 2495 2026-11-27 14:24:31Z b-scherer $
+ * $Id: inaugTest.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
@@ -29,9 +30,11 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined (POSIX)
+#include <errno.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #elif (defined (WIN32) || defined (WIN64))
+#include <conio.h>
 #include "getopt.h"
 #endif
 #include "trdp_if_light.h"
@@ -394,6 +397,9 @@ static void usage (const char *appName)
            "'q' + <return>      Quit application\n"
            "'i' + <return>      simulate inauguration by switch source addresses\n"
            );
+#if defined (WIN32) || defined (WIN64)
+    printf("On Windows, commands are processed immediately without pressing return.\n");
+#endif
     printf("\nTest PD republish:\n"
            "1. Start inaugTest as caller with 2 different target addresses.\n"
            "2. Watch UDP packets using e.g. tcpdump port 17224 and observe destination address\n"
@@ -424,6 +430,53 @@ static void usage (const char *appName)
 }
 
 /**********************************************************************************************************************/
+static void processCommands (const UINT8 *buffer, size_t length)
+{
+    size_t i;
+    UINT32 addr;
+
+    for (i = 0; i < length; i++)
+    {
+        switch (buffer[i])
+        {
+            case 'r':
+                printf("sending MD request to %s\n", vos_ipDotted(gDestMC1));
+                tlm_request(gAppHandle, NULL, &myMDcallBack, &gMDPacket.sessionId, gMDPacket.comID, 0, 0, 0, gMDPacket.addr, TRDP_FLAGS_CALLBACK, 1, 10000000, TRDP_MD_DEFAULT_RETRIES, cDemoData, sizeof(cDemoData), NULL, NULL);
+                break;
+            case 'q':
+                gRun = FALSE;
+                printf("quitting\n");
+                break;
+            case 'i':
+                printf("simulate inauguration\n");
+                addr = gDestIP2;
+                gDestIP2 = gDestIP1;
+                gDestIP1 = addr;
+
+                gPubPacket.addr = gDestIP1;
+                gSubPacket.addr = gDestIP1;
+
+                addr = gDestMC1;
+                gDestMC1 = gDestMC2;
+                gDestMC2 = addr;
+
+                gMDPacket.addr = gDestMC1;
+                /* Re pub/sub/addListen */
+                publishPD(&gPubPacket);
+                subscribePD(&gSubPacket);
+                listenMD(&gMDPacket);
+                break;
+            case '\n':
+            case '\r':
+                break;
+            default:
+                printf("%c is not a valid command\n", buffer[i]);
+                break;
+        }
+    }
+}
+
+/**********************************************************************************************************************/
 /** main entry
  *
  *  @retval         0        no error
@@ -441,6 +494,9 @@ int main (int argc, char * *argv)
     int             rv = 0;
     unsigned int    ip[4];
     int             ch;
+#if defined (POSIX)
+    BOOL8           stdinOpen = TRUE;
+#endif
 
     /****** Parsing the command line arguments */
     if (argc <= 1)
@@ -572,7 +628,7 @@ int main (int argc, char * *argv)
     while (gRun)
     {
         TRDP_FDS_T  rfds;
-        INT32       noOfDesc;
+        TRDP_SOCK_T noOfDesc;
         TRDP_TIME_T tv;
         TRDP_TIME_T max_tv = {0, 100000};
 
@@ -582,7 +638,12 @@ int main (int argc, char * *argv)
          */
         FD_ZERO(&rfds);
         
-        FD_SET(STDIN_FILENO, &rfds);       /* keyboard input   */
+#if defined (POSIX)
+        if (stdinOpen)
+        {
+            FD_SET(STDIN_FILENO, &rfds);   /* keyboard input   */
+        }
+#endif
         /*
          Compute the min. timeout value for select and return descriptors to wait for.
          This way we can guarantee that PDs are sent in time...
@@ -631,62 +692,70 @@ int main (int argc, char * *argv)
         /*
             Handle other ready descriptors...
          */
-        if (rv > 0)
+#if defined (POSIX)
+        if (rv > 0 && stdinOpen && FD_ISSET(STDIN_FILENO, &rfds))
         {
-            //printf("other descriptors were ready (rv = %d)\n", rv);
-            if (FD_ISSET(STDIN_FILENO, &rfds))
+            int available;
+            UINT8 buffer[256];
+            ssize_t nread;
+
+            if (ioctl(STDIN_FILENO, FIONREAD, &available) < 0)
             {
-                ssize_t nread;
-                UINT32  addr;
-                UINT8 buffer[256];
-                int i;
-                ioctl(STDIN_FILENO,FIONREAD, &nread);
-                nread = read(STDIN_FILENO, buffer, (size_t) nread);
-                buffer[nread] = 0;
-                for (i = 0; buffer[i] != 0; i++)
+                if (errno != EINTR && errno != EAGAIN)
                 {
-                    switch (buffer[i])
+                    stdinOpen = FALSE;
+                }
+                perror("ioctl stdin");
+            }
+            else if (available < 0)
+            {
+                fprintf(stderr, "ioctl stdin returned a negative byte count\n");
+                stdinOpen = FALSE;
+            }
+            else
+            {
+                size_t count = (size_t) available;
+                if (count == 0)
+                {
+                    count = 1;
+                }
+                if (count > sizeof(buffer) - 1)
+                {
+                    count = sizeof(buffer) - 1;
+                }
+                nread = read(STDIN_FILENO, buffer, count);
+                if (nread < 0)
+                {
+                    if (errno != EINTR && errno != EAGAIN)
                     {
-                        case 'r':
-                            printf("sending MD request to %s\n", vos_ipDotted(gDestMC1));
-                            tlm_request(gAppHandle, NULL, &myMDcallBack, &gMDPacket.sessionId, gMDPacket.comID, 0, 0, 0, gMDPacket.addr, TRDP_FLAGS_CALLBACK, 1, 10000000, TRDP_MD_DEFAULT_RETRIES, cDemoData, sizeof(cDemoData), NULL, NULL);
-                            break;
-                        case 'q':
-                            gRun = FALSE;
-                            printf("quitting\n");
-                            break;
-                        case 'i':
-                            printf("simulate inauguration\n");
-                            addr = gDestIP2;
-                            gDestIP2 = gDestIP1;
-                            gDestIP1 = addr;
-
-                            gPubPacket.addr = gDestIP1;
-                            gSubPacket.addr = gDestIP1;
-
-                            addr = gDestMC1;
-                            gDestMC1 = gDestMC2;
-                            gDestMC2 = addr;
-
-                            gMDPacket.addr = gDestMC1;
-                            /* Re pub/sub/addListen */
-                            publishPD(&gPubPacket);
-                            subscribePD(&gSubPacket);
-                            listenMD(&gMDPacket);
-                            break;
-                        case '\n':
-                            break;
-                        default:
-                            printf("%c is not a valid command\n", buffer[i]);
-                            break;
+                        stdinOpen = FALSE;
                     }
+                    perror("read stdin");
+                }
+                else if (nread == 0)
+                {
+                    stdinOpen = FALSE;
+                }
+                else
+                {
+                    buffer[nread] = 0;
+                    processCommands(buffer, (size_t) nread);
                 }
             }
         }
-        else
+#elif defined (WIN32) || defined (WIN64)
         {
-            /* printf("looping...\n"); */
+            UINT8 buffer[256];
+            size_t nread = 0;
+
+            while (nread < sizeof(buffer) - 1 && _kbhit())
+            {
+                buffer[nread++] = (UINT8) _getch();
+            }
+            buffer[nread] = 0;
+            processCommands(buffer, nread);
         }
+#endif
 
         if (err != TRDP_NO_ERR)
         {

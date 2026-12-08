@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: vos_private.h 2478 2025-04-10 16:00:42Z ahweiss $
+* $Id: vos_private.h 2513 2026-12-08 11:20:46Z b-scherer $
 *
+*      BS 2026-12-08: Ticket #486: Added MinGW-w64 GCC support for Windows builds
 *     AHW 2021-05-26: Ticket #322: Subscriber multicast message routing in multi-home device
 *      BL 2020-07-30: pthread includes removed
 *      BL 2018-06-20: Ticket #184: Building with VS 2015: WIN64 and Windows threads (SOCKET instead of INT32)
@@ -30,7 +31,7 @@
  */
 
 #if (defined (WIN32) || defined (WIN64))
-#include <WinBase.h>
+#include <windows.h>
 #else
 #error "wrong file included!"
 #endif

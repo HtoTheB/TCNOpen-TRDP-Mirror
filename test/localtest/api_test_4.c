@@ -15,10 +15,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: api_test_4.c 2493 2026-11-27 13:56:09Z b-scherer $
+ * $Id: api_test_4.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
@@ -658,7 +659,7 @@ static void trdp_loop(void *pArg)
     while (pSession->threadId)
     {
         TRDP_FDS_T  rfds;
-        INT32       noDesc;
+        TRDP_SOCK_T noDesc;
         INT32       rv;
         TRDP_TIME_T tv;
         TRDP_TIME_T max_tv = {0u, 20000};

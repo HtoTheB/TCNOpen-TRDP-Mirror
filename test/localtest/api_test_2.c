@@ -15,10 +15,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: api_test_2.c 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: api_test_2.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *     AHW 2024-07-03: Ticket #261 MD reply/​add listener does not use send parameters
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -423,20 +424,6 @@ end:                                                                            
         gFailed = 1;                                                                                \
         goto end;                                                                                   \
     }
-
-/**********************************************************************************************************************/
-/*  Macro to terminate the test                                                                                       */
-/**********************************************************************************************************************/
-#define FAILED(message)                \
-    vos_printLog(VOS_LOG_USR, "### %s\n", message); \
-    gFailed = 1;                       \
-    goto end;                          \
-
-/**********************************************************************************************************************/
-/*  Macro to terminate the test                                                                                       */
-/**********************************************************************************************************************/
-#define PRINT(message) \
-    vos_printLog(VOS_LOG_USR, "### %s\n", message);
 
 /**********************************************************************************************************************/
 /*  Macro to set logging                                                                                       */

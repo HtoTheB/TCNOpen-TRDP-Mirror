@@ -17,8 +17,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: api_test.c 2493 2026-11-27 13:56:09Z b-scherer $
+ * $Id: api_test.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-11-27: Ticket #261 Adjusted API usage
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
@@ -455,7 +456,7 @@ static void trdp_loop (void *pArg)
     while (pSession->threadId)
     {
         TRDP_FDS_T  rfds;
-        INT32       noDesc;
+        TRDP_SOCK_T noDesc;
         INT32       rv;
         TRDP_TIME_T tv;
         TRDP_TIME_T max_tv  = {0u, 20000};
@@ -785,7 +786,7 @@ static int test2 ()
             err = tlp_put(gSession1.appHandle, pubHandle, (UINT8 *) data1, (UINT32) strlen(data1));
             IF_ERROR("tap_put");
 
-            usleep(100000u);
+            vos_threadDelay(100000u);
 
         }
     }
@@ -836,7 +837,7 @@ static int test3 ()
             UINT32  dataSize2 = sizeof(data2);
             TRDP_PD_INFO_T pdInfo;
 
-            usleep(TEST3_INTERVAL);
+            vos_threadDelay(TEST3_INTERVAL);
 
             err = tlp_get(gSession2.appHandle, subHandle, &pdInfo, (UINT8 *) data2, &dataSize2);
             if (err == TRDP_NODATA_ERR)
@@ -935,7 +936,7 @@ static int test4 ()
                 UINT32  dataSize2 = sizeof(data2);
                 TRDP_PD_INFO_T pdInfo;
 
-                usleep(100000u);
+                vos_threadDelay(100000u);
 
                 err = tlp_get(gSession2.appHandle, subHandle, &pdInfo, (UINT8 *) data2, &dataSize2);
                 if (err == TRDP_NODATA_ERR)
@@ -1265,7 +1266,7 @@ static int test8 ()
             UINT32 dataSize2 = sizeof(data2);
             TRDP_PD_INFO_T pdInfo;
 
-            usleep(100000u);
+            vos_threadDelay(100000u);
 
             err = tlp_get(gSession1.appHandle, subHandle, &pdInfo, (UINT8 *) data2, &dataSize2);
             if (err == TRDP_NODATA_ERR)

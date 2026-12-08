@@ -1,5 +1,5 @@
 #//
-#// $Id: rules.mk 2492 2026-11-27 13:28:01Z b-scherer $
+#// $Id: rules.mk 2513 2026-12-08 11:20:46Z b-scherer $
 #//
 #// DESCRIPTION    Basic Make Rules to create TRDP
 #//
@@ -16,52 +16,47 @@
 
 ECHO    = echo
 
+ifeq ($(OS),Windows_NT)
+    PYTHON ?= python
+    NULLDEV := NUL
+else
+    PYTHON ?= python3
+    NULLDEV := /dev/null
+endif
+
 ifeq ($(TARGET_OS), VXWORKS)
-AS	= $(TCPATH)as$(TCPOSTFIX)
-LD	= $(TCPATH)ld$(TCPOSTFIX)
-CC	= $(TCPATH)cc$(TCPOSTFIX)
-CPP	= $(CC) -E
-AR	= $(TCPATH)ar$(TCPOSTFIX)
-NM	= $(TCPATH)nm$(TCPOSTFIX)
-STRIP	= @echo "No stripping in VxWorks"
-OBJCOPY = $(TCPATH)objcopy$(TCPOSTFIX)
-OBJDUMP = $(TCPATH)objdump$(TCPOSTFIX)
-RANLIB	= $(TCPATH)RANLIB$(TCPOSTFIX)
+    AS	= $(TCPATH)as$(TCPOSTFIX)
+    LD	= $(TCPATH)ld$(TCPOSTFIX)
+    CC	= $(TCPATH)cc$(TCPOSTFIX)
+    CPP	= $(CC) -E
+    AR	= $(TCPATH)ar$(TCPOSTFIX)
+    NM	= $(TCPATH)nm$(TCPOSTFIX)
+    STRIP	= @echo "No stripping in VxWorks"
+    OBJCOPY = $(TCPATH)objcopy$(TCPOSTFIX)
+    OBJDUMP = $(TCPATH)objdump$(TCPOSTFIX)
+    RANLIB	= $(TCPATH)RANLIB$(TCPOSTFIX)
 else
-ifeq ($(TARGET_OS), INTEGRITY)
-CC	= cc$(TCPOSTFIX)
-else
-#WINDOWS, LINUX and all other
-AS	= $(TCPATH)$(TCPREFIX)as
-LD	= $(TCPATH)$(TCPREFIX)ld
-CC	= $(TCPATH)$(TCPREFIX)gcc
-CPP	= $(CC) -E
-AR	= $(TCPATH)$(TCPREFIX)ar
-NM	= $(TCPATH)$(TCPREFIX)nm
-STRIP	= $(TCPATH)$(TCPREFIX)strip
-OBJCOPY = $(TCPATH)$(TCPREFIX)objcopy
-OBJDUMP = $(TCPATH)$(TCPREFIX)objdump
-RANLIB	= $(TCPATH)$(TCPREFIX)RANLIB
-LN	= ln -s
-endif
+    ifeq ($(TARGET_OS), INTEGRITY)
+        CC	= cc$(TCPOSTFIX)
+    else
+        # WINDOWS, LINUX and all other
+        AS	= $(TCPATH)$(TCPREFIX)as
+        LD	= $(TCPATH)$(TCPREFIX)ld
+        CC	= $(TCPATH)$(TCPREFIX)gcc
+        CPP	= $(CC) -E
+        AR	= $(TCPATH)$(TCPREFIX)ar
+        NM	= $(TCPATH)$(TCPREFIX)nm
+        STRIP	= $(TCPATH)$(TCPREFIX)strip
+        OBJCOPY = $(TCPATH)$(TCPREFIX)objcopy
+        OBJDUMP = $(TCPATH)$(TCPREFIX)objdump
+        RANLIB	= $(TCPATH)$(TCPREFIX)ranlib
+        LN	= ln -s
+    endif
 endif
 
-ifeq ($(DEBUG), TRUE)
-ifneq ($(TARGET_OS), INTEGRITY)
-DBGFLAGS= -g
+# Platform specific executable suffix
+ifneq ($(filter WIN32 WIN64,$(TARGET_OS)),)
+    EXEEXT = .exe
 else
-DBGFLAGS= -G
+    EXEEXT =
 endif
-else
-ifneq ($(TARGET_OS), INTEGRITY)
-OPTFLAGS= -O2
-ifneq ($(TARGET_OS), ARM_TI)
-WARNFLAGS= -Wall
-endif
-else
-OPTFLAGS= -Ospeed -OI
-WARNFLAGS= -Wall
-endif
-endif
-
-       

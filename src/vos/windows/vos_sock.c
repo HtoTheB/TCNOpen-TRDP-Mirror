@@ -13,11 +13,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: vos_sock.c 2476 2025-04-09 15:36:19Z ahweiss $
+* $Id: vos_sock.c 2513 2026-12-08 11:20:46Z b-scherer $
 *
+*      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
 *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
 *     AHW 2024-05-08: Ticket #451 Missing nullpointer check in tlc_openSession/vlanId and type missing in statistics
 *      PL 2023-10-05: Ticket #435 Cleanup VLAN and TSN options at different places
@@ -58,8 +59,8 @@
 #include <string.h>
 #include <fcntl.h>
 #include <winsock2.h>
-#include <Ws2tcpip.h>
-#include <MSWSock.h>
+#include <ws2tcpip.h>
+#include <mswsock.h>
 #include <lm.h>
 #include <netioapi.h>
 #include <iphlpapi.h>

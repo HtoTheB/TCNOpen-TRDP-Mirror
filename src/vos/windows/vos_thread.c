@@ -13,12 +13,13 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: vos_thread.c 2422 2023-10-23 15:57:53Z ahweiss $
+* $Id: vos_thread.c 2513 2026-12-08 11:20:46Z b-scherer $
 *
-*      PL 2023-10-05: Ticket #439 Date Time dependency of publishing PD telegrams Multicast.
+*      BS 2026-12-08: Ticket #486 Harmonized Windows time functions for MSVC and MinGW-w64 GCC
+*      PL 2023-10-05: Ticket #439 Date Time dependency of publishing PD telegrams Multicast
 *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
 *     AHW 2023-02-21: Lint warnings
 *     CWE 2023-02-14: Ticket #419 PDTestFastBase2 failed - improved warning message
@@ -501,26 +502,22 @@ EXT_DECL void vos_getTime (
     {
         vos_printLogStr(VOS_LOG_ERROR, "ERROR NULL pointer\n");
     }
+    else if (QueryPerformanceCounter(&curTime)
+             && QueryPerformanceFrequency(&timeFreq)
+             && (timeFreq.QuadPart > 0))
+    {
+        pTime->tv_sec =
+            (long)(curTime.QuadPart / timeFreq.QuadPart);
+
+        pTime->tv_usec =
+            (long)(((curTime.QuadPart % timeFreq.QuadPart)
+                    * (USECS_PER_MSEC * MSECS_PER_SEC))
+                   / timeFreq.QuadPart);
+    }
     else
     {
-#ifdef __GNUC__
-#ifdef MINGW_HAS_SECURE_API
-        if (_ftime_s(&curTime) == 0)
-#else /*MINGW_HAS_SECURE_API*/
-        if (_ftime(&curTime) == 0)
-#endif  /*MINGW_HAS_SECURE_API*/
-#else /*__GNUC__*/
-        if(QueryPerformanceCounter(&curTime) && QueryPerformanceFrequency(&timeFreq))
-#endif /*__GNUC__*/
-        {
-            pTime->tv_sec = (long) (curTime.QuadPart / timeFreq.QuadPart);
-            pTime->tv_usec = (long) ((curTime.QuadPart % timeFreq.QuadPart) / (timeFreq.QuadPart / (USECS_PER_MSEC * MSECS_PER_SEC)));
-        }
-        else
-        {
-            pTime->tv_sec   = 0;
-            pTime->tv_usec  = 0;
-        }
+        pTime->tv_sec  = 0;
+        pTime->tv_usec = 0;
     }
 }
 /**********************************************************************************************************************/
@@ -532,7 +529,9 @@ EXT_DECL void vos_getTime (
 EXT_DECL void vos_getRealTime(
     VOS_TIMEVAL_T *pTime)
 {
-    struct __timeb32 curTime;
+    FILETIME fileTime;
+    ULARGE_INTEGER windowsTime;
+    UINT64 unixTime100ns;
 
     if (pTime == NULL)
     {
@@ -540,24 +539,23 @@ EXT_DECL void vos_getRealTime(
     }
     else
     {
-#ifdef __GNUC__
-#ifdef MINGW_HAS_SECURE_API
-        if (_ftime_s(&curTime) == 0)
-#else /*MINGW_HAS_SECURE_API*/
-        if (_ftime(&curTime) == 0)
-#endif  /*MINGW_HAS_SECURE_API*/
-#else /*__GNUC__*/
-        if (_ftime32_s(&curTime) == 0)
-#endif /*__GNUC__*/
-        {
-            pTime->tv_sec = curTime.time;
-            pTime->tv_usec = curTime.millitm * 1000;
-        }
-        else
-        {
-            pTime->tv_sec = 0;
-            pTime->tv_usec = 0;
-        }
+#if defined(NTDDI_WIN8) && NTDDI_VERSION >= NTDDI_WIN8
+        GetSystemTimePreciseAsFileTime(&fileTime);
+#else
+        GetSystemTimeAsFileTime(&fileTime);
+#endif
+        windowsTime.LowPart  = fileTime.dwLowDateTime;
+        windowsTime.HighPart = fileTime.dwHighDateTime;
+
+        /* Convert from 100 ns intervals since 1601-01-01 to Unix epoch. */
+        unixTime100ns =
+            windowsTime.QuadPart - 116444736000000000ULL;
+
+        pTime->tv_sec =
+            (long)(unixTime100ns / 10000000ULL);
+
+        pTime->tv_usec =
+            (long)((unixTime100ns % 10000000ULL) / 10ULL);
     }
 }
 
@@ -599,35 +597,21 @@ EXT_DECL void vos_getNanoTime(
 EXT_DECL const CHAR8 *vos_getTimeStamp (void)
 {
     static char         timeString[32];
-    struct __timeb32    curTime;
-    struct tm           curTimeTM;
-
+    SYSTEMTIME          localTime;
+    
     memset(timeString, 0, sizeof(timeString));
-
-#ifdef __GNUC__
-#ifdef MINGW_HAS_SECURE_API
-    if (_ftime_s(&curTime) == 0)
-#else /*MINGW_HAS_SECURE_API*/
-    if (_ftime(&curTime) == 0)
-#endif  /*MINGW_HAS_SECURE_API*/
-#else /*__GNUC__*/
-    if (_ftime32_s(&curTime) == 0)
-#endif /*__GNUC__*/
-    {
-        if (_localtime32_s(&curTimeTM, &curTime.time) == 0)
-        {
-            (void)sprintf_s(timeString,
-                            sizeof(timeString),
-                            "%04d%02d%02d-%02d:%02d:%02d.%03hd ",
-                            1900 + curTimeTM.tm_year /* offset in years from 1900 */,
-                            1 + curTimeTM.tm_mon /* january is zero */,
-                            curTimeTM.tm_mday,
-                            curTimeTM.tm_hour,
-                            curTimeTM.tm_min,
-                            curTimeTM.tm_sec,
-                            curTime.millitm);
-        }
-    }
+    
+    GetLocalTime(&localTime);
+    (void)sprintf_s(timeString,
+                    sizeof(timeString),
+                    "%04u%02u%02u-%02u:%02u:%02u.%03u ",
+                    localTime.wYear,
+                    localTime.wMonth,
+                    localTime.wDay,
+                    localTime.wHour,
+                    localTime.wMinute,
+                    localTime.wSecond,
+                    localTime.wMilliseconds);
 
     return timeString;
 }

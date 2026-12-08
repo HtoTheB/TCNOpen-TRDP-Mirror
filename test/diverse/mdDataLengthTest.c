@@ -10,10 +10,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: mdDataLengthTest.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: mdDataLengthTest.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *
  */
@@ -103,7 +104,7 @@ static void trdp_loop(void *pArg)
     while (pSession->threadId)
     {
         TRDP_FDS_T  rfds;
-        INT32       noDesc;
+        TRDP_SOCK_T noDesc;
         INT32       rv;
         TRDP_TIME_T tv;
         TRDP_TIME_T max_tv = {0u, 20000};

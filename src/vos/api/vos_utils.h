@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: vos_utils.h 2454 2024-06-27 11:22:28Z ahweiss $
+ * $Id: vos_utils.h 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      PL 2023-10-05: Ticket #435 Cleanup VLAN and TSN options at different places
  *      AÖ 2023-01-13: Ticket #413 In Windows export gPDebugFunction and gRefCon
  *     AHW 2023-01-11: Lint warnigs
@@ -93,7 +94,7 @@ extern EXT_DECL void *gRefCon; /* #413 */
                                                           (string)); }}
 
 /** Debug output macro with formatting options */
-#if (defined (WIN32) || defined (WIN64))
+#if (defined (WIN32) || defined (WIN64)) && !defined(__GNUC__)
     #define vos_printLog(level, format, ...)                                   \
     {if (gPDebugFunction != NULL)                                              \
      {   char str[VOS_MAX_PRNT_STR_SIZE];                                      \

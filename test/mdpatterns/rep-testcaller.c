@@ -12,10 +12,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: rep-testcaller.c 2452 2024-06-26 15:34:32Z ahweiss $
+ * $Id: rep-testcaller.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-06-19: Ticket #458 Unify cmd line interfaces of tests
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -109,7 +110,7 @@ void print_log (void *pRefCon, VOS_LOG_T category, const CHAR8 *pTime,
         const char  *file = strrchr(pFile, '\\');
         _snprintf(buf, sizeof(buf), "%s %s:%d %s",
                   cat[category], file ? file + 1 : pFile, line, pMsgStr);
-        OutputDebugString((LPCWSTR)buf);
+        OutputDebugStringA(buf);
     }
     else
     {
@@ -311,7 +312,7 @@ static FILE* pLogFile;
 static void printLog(
     void* pRefCon,
     VOS_LOG_T   category,
-    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.µs"
+    const CHAR8* pTime,       // timestamp string "yyyymmdd-hh:mm:ss.ï¿½s"
     const CHAR8* pFile,
     UINT16      line,
     const CHAR8* pMsgStr)

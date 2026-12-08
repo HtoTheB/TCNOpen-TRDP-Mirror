@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2510 2026-12-04 14:07:12Z b-scherer $
+#// $Id: Makefile 2513 2026-12-08 11:20:46Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -9,6 +9,7 @@
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
 #// BS 2026-12-04: Added automatic SVN revision based versioning for trunk builds
 #// BS 2026-11-27: Added missing module printOwnStatistics for building test applications
 #// PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
@@ -41,14 +42,6 @@ MAKEFLAGS += --quiet
 ifeq (config/config.mk,$(wildcard config/config.mk)) 
     # load target specific configuration
     include config/config.mk
-endif
-
-ifeq ($(OS),Windows_NT)
-    PYTHON ?= python
-    NULLDEV := NUL
-else
-    PYTHON ?= python3
-    NULLDEV := /dev/null
 endif
 
 include rules.mk
@@ -232,25 +225,25 @@ libtrdp:	outdir $(OUTDIR)/libtrdp.a
 
 libtrdpap:	outdir $(OUTDIR)/libtrdpap.a
 
-example:	$(OUTDIR)/echoCallback $(OUTDIR)/receivePolling $(OUTDIR)/sendHello $(OUTDIR)/receiveHello $(OUTDIR)/sendData $(OUTDIR)/sourceFiltering
+example:	$(OUTDIR)/echoCallback$(EXEEXT) $(OUTDIR)/receivePolling$(EXEEXT) $(OUTDIR)/sendHello$(EXEEXT) $(OUTDIR)/receiveHello$(EXEEXT) $(OUTDIR)/sendData$(EXEEXT) $(OUTDIR)/sourceFiltering$(EXEEXT)
 
-tsn:		$(OUTDIR)/sendTSN $(OUTDIR)/receiveTSN
+tsn:		$(OUTDIR)/sendTSN$(EXEEXT) $(OUTDIR)/receiveTSN$(EXEEXT)
 
-test:		outdir $(OUTDIR)/getStats $(OUTDIR)/vostest $(OUTDIR)/MCreceiver $(OUTDIR)/test_mdSingle $(OUTDIR)/inaugTest $(OUTDIR)/localtest $(OUTDIR)/pdPull $(OUTDIR)/localtest2 $(OUTDIR)/localtest3 $(OUTDIR)/localtest4 $(OUTDIR)/pdMcRouting $(OUTDIR)/mdDataLength
+test:		outdir $(OUTDIR)/getStats$(EXEEXT) $(OUTDIR)/vostest$(EXEEXT) $(OUTDIR)/MCreceiver$(EXEEXT) $(OUTDIR)/test_mdSingle$(EXEEXT) $(OUTDIR)/inaugTest$(EXEEXT) $(OUTDIR)/localtest$(EXEEXT) $(OUTDIR)/pdPull$(EXEEXT) $(OUTDIR)/localtest2$(EXEEXT) $(OUTDIR)/localtest3$(EXEEXT) $(OUTDIR)/localtest4$(EXEEXT) $(OUTDIR)/pdMcRouting$(EXEEXT) $(OUTDIR)/mdDataLength$(EXEEXT)
 
-pdtest:		outdir $(OUTDIR)/trdp-pd-test $(OUTDIR)/pd_responder $(OUTDIR)/testSub
+pdtest:		outdir $(OUTDIR)/trdp-pd-test$(EXEEXT) $(OUTDIR)/pd_responder$(EXEEXT) $(OUTDIR)/testSub$(EXEEXT)
 
-mdtest:		outdir $(OUTDIR)/trdp-md-test $(OUTDIR)/trdp-md-test-fast $(OUTDIR)/trdp-md-reptestcaller $(OUTDIR)/trdp-md-reptestreplier #$(OUTDIR)/mdTest4
+mdtest:		outdir $(OUTDIR)/trdp-md-test$(EXEEXT) $(OUTDIR)/trdp-md-test-fast$(EXEEXT) $(OUTDIR)/trdp-md-reptestcaller$(EXEEXT) $(OUTDIR)/trdp-md-reptestreplier$(EXEEXT) #$(OUTDIR)/mdTest4$(EXEEXT)
 
-vtests:		outdir $(OUTDIR)/vtest
+vtests:		outdir $(OUTDIR)/vtest$(EXEEXT)
 
-xml:		outdir $(OUTDIR)/trdp-xmlprint-test $(OUTDIR)/trdp-xmlpd-test
+xml:		outdir $(OUTDIR)/trdp-xmlprint-test$(EXEEXT) $(OUTDIR)/trdp-xmlpd-test$(EXEEXT)
 
-highperf:	outdir $(OUTDIR)/trdp-xmlpd-test-fast $(OUTDIR)/localtest2 $(OUTDIR)/trdp-pd-test-fast
+highperf:	outdir $(OUTDIR)/trdp-xmlpd-test-fast$(EXEEXT) $(OUTDIR)/localtest2$(EXEEXT) $(OUTDIR)/trdp-pd-test-fast$(EXEEXT)
 
-vlan:		outdir $(OUTDIR)/trdp-md-test-vlan $(OUTDIR)/trdp-pd-test-vlan
+vlan:		outdir $(OUTDIR)/trdp-md-test-vlan$(EXEEXT) $(OUTDIR)/trdp-pd-test-vlan$(EXEEXT)
 
-marshall:	$(OUTDIR)/test_marshalling
+marshall:	$(OUTDIR)/test_marshalling$(EXEEXT)
 
 %_config:
 	cp -f config/$@ config/config.mk
@@ -275,7 +268,7 @@ $(OUTDIR)/libtrdpap.a:		$(addprefix $(OUTDIR)/,$(notdir $(TRDP_OBJS))) $(addpref
 #
 ###############################################################################
 				  
-$(OUTDIR)/echoCallback:  echoCallback.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/echoCallback$(EXEEXT):  echoCallback.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/echoCallback.c \
 				$(CFLAGS) $(INCLUDES) -o $@\
@@ -283,7 +276,7 @@ $(OUTDIR)/echoCallback:  echoCallback.c  $(OUTDIR)/libtrdp.a
 			    $(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/sourceFiltering:  sourceFilter/sourceFiltering.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/sourceFiltering$(EXEEXT):  sourceFilter/sourceFiltering.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/sourceFilter/sourceFiltering.c \
 			$(CFLAGS) $(INCLUDES) -o $@\
@@ -291,7 +284,7 @@ $(OUTDIR)/sourceFiltering:  sourceFilter/sourceFiltering.c  $(OUTDIR)/libtrdp.a
 				$(LDFLAGS)
 				@$(STRIP) $@
 
-$(OUTDIR)/receivePolling:  echoPolling.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/receivePolling$(EXEEXT):  echoPolling.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/echoPolling.c \
 				$(CFLAGS) $(INCLUDES) -o $@\
@@ -299,7 +292,7 @@ $(OUTDIR)/receivePolling:  echoPolling.c  $(OUTDIR)/libtrdp.a
 			    $(LDFLAGS)> /dev/null
 			@$(STRIP) $@
 
-$(OUTDIR)/receiveHello: receiveHello.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/receiveHello$(EXEEXT): receiveHello.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/receiveHello.c \
 			    -ltrdp \
@@ -307,7 +300,7 @@ $(OUTDIR)/receiveHello: receiveHello.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/sendHello:   sendHello.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/sendHello$(EXEEXT):   sendHello.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/sendHello.c \
 			    -ltrdp \
@@ -315,7 +308,7 @@ $(OUTDIR)/sendHello:   sendHello.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/receiveTSN: receiveTSN.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/receiveTSN$(EXEEXT): receiveTSN.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/TSN/receiveTSN.c \
 			-ltrdp \
@@ -323,7 +316,7 @@ $(OUTDIR)/receiveTSN: receiveTSN.c  $(OUTDIR)/libtrdp.a
 			-o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/sendTSN:   sendTSN.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/sendTSN$(EXEEXT):   sendTSN.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/TSN/sendTSN.c \
 			-ltrdp \
@@ -331,7 +324,7 @@ $(OUTDIR)/sendTSN:   sendTSN.c  $(OUTDIR)/libtrdp.a
 			-o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/sendData:   sendData.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/sendData$(EXEEXT):   sendData.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) example/sendData.c \
 				-ltrdp \
@@ -339,7 +332,7 @@ $(OUTDIR)/sendData:   sendData.c  $(OUTDIR)/libtrdp.a
 				-o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/getStats:   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/getStats$(EXEEXT):   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building statistics commandline tool $(@F)'
 			$(CC) test/diverse/getStats.c \
 			    $(STATS_SRC) \
@@ -353,7 +346,7 @@ $(OUTDIR)/getStats:   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/
 # rule for the example
 #
 ###############################################################################
-$(OUTDIR)/mdManager: mdManager.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/mdManager$(EXEEXT): mdManager.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building example MD application $(@F)'
 			$(CC) example/mdManager.c \
 			    -ltrdp \
@@ -366,7 +359,7 @@ $(OUTDIR)/mdManager: mdManager.c  $(OUTDIR)/libtrdp.a
 # rule for the various test binaries
 #
 ###############################################################################
-$(OUTDIR)/trdp-xmlprint-test:  trdp-xmlprint-test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/trdp-xmlprint-test$(EXEEXT):  trdp-xmlprint-test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) $^ \
 			$(CFLAGS) $(INCLUDES) -o $@ \
@@ -374,7 +367,7 @@ $(OUTDIR)/trdp-xmlprint-test:  trdp-xmlprint-test.c  $(OUTDIR)/libtrdp.a $(addpr
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-xmlpd-test:  trdp-xmlpd-test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/trdp-xmlpd-test$(EXEEXT):  trdp-xmlpd-test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) $^  \
 			$(CFLAGS) $(INCLUDES) -o $@\
@@ -382,7 +375,7 @@ $(OUTDIR)/trdp-xmlpd-test:  trdp-xmlpd-test.c  $(OUTDIR)/libtrdp.a $(addprefix $
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-xmlpd-test-fast:  trdp-xmlpd-test-fast.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/trdp-xmlpd-test-fast$(EXEEXT):  trdp-xmlpd-test-fast.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building application $(@F)'
 			$(CC) $^  \
 			$(CFLAGS) $(INCLUDES) -o $@\
@@ -390,7 +383,7 @@ $(OUTDIR)/trdp-xmlpd-test-fast:  trdp-xmlpd-test-fast.c  $(OUTDIR)/libtrdp.a $(a
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/mdTest4: mdTest4.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/mdTest4$(EXEEXT): mdTest4.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building UDPMDCom test application $(@F)'
 			$(CC) test/udpmdcom/mdTest4.c \
 			    -ltrdp \
@@ -398,7 +391,7 @@ $(OUTDIR)/mdTest4: mdTest4.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/test_mdSingle: test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/test_mdSingle$(EXEEXT): test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD single test application $(@F)'
 			$(CC) test/diverse/test_mdSingle.c \
 			    $(STATS_SRC) \
@@ -407,7 +400,7 @@ $(OUTDIR)/test_mdSingle: test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/inaugTest:   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
+$(OUTDIR)/inaugTest$(EXEEXT):   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building republish test $(@F)'
 			$(CC) test/diverse/inaugTest.c \
 			    -ltrdp \
@@ -415,7 +408,7 @@ $(OUTDIR)/inaugTest:   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test: test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test$(EXEEXT): test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test.c \
 			    $(STATS_SRC) \
@@ -424,7 +417,7 @@ $(OUTDIR)/trdp-pd-test: test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(STATS_HEAD
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test-fast: test/pdpatterns/trdp-pd-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test-fast$(EXEEXT): test/pdpatterns/trdp-pd-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test fast application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test-fast.c \
 			    $(STATS_SRC) \
@@ -433,7 +426,7 @@ $(OUTDIR)/trdp-pd-test-fast: test/pdpatterns/trdp-pd-test-fast.c $(STATS_SRC) $(
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-pd-test-vlan: test/pdpatterns/trdp-pd-test-vlan.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-pd-test-vlan$(EXEEXT): test/pdpatterns/trdp-pd-test-vlan.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test vlan application $(@F)'
 			$(CC) test/pdpatterns/trdp-pd-test-vlan.c \
 			    $(STATS_SRC) \
@@ -442,7 +435,7 @@ $(OUTDIR)/trdp-pd-test-vlan: test/pdpatterns/trdp-pd-test-vlan.c $(STATS_SRC) $(
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-test: test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-test$(EXEEXT): test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test application $(@F)'
 			$(CC) test/mdpatterns/trdp-md-test.c \
 			    $(STATS_SRC) \
@@ -451,7 +444,7 @@ $(OUTDIR)/trdp-md-test: test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(STATS_HEAD
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-test-fast: test/mdpatterns/trdp-md-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-test-fast$(EXEEXT): test/mdpatterns/trdp-md-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test fast application $(@F)'
 			$(CC) test/mdpatterns/trdp-md-test-fast.c \
 			    $(STATS_SRC) \
@@ -460,7 +453,7 @@ $(OUTDIR)/trdp-md-test-fast: test/mdpatterns/trdp-md-test-fast.c $(STATS_SRC) $(
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-test-vlan: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-test-vlan$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test vlan application $(@F)'
 			$(CC) test/mdpatterns/trdp-md-test-vlan.c \
 			    -ltrdp \
@@ -468,7 +461,7 @@ $(OUTDIR)/trdp-md-test-vlan: $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-reptestcaller: test/mdpatterns/rep-testcaller.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-reptestcaller$(EXEEXT): test/mdpatterns/rep-testcaller.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Caller application $(@F)'
 			$(CC) test/mdpatterns/rep-testcaller.c \
 			    $(STATS_SRC) \
@@ -477,7 +470,7 @@ $(OUTDIR)/trdp-md-reptestcaller: test/mdpatterns/rep-testcaller.c $(STATS_SRC) $
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/trdp-md-reptestreplier: test/mdpatterns/rep-testreplier.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
+$(OUTDIR)/trdp-md-reptestreplier$(EXEEXT): test/mdpatterns/rep-testreplier.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Replier application $(@F)'
 			$(CC) test/mdpatterns/rep-testreplier.c \
 			    $(STATS_SRC) \
@@ -486,7 +479,7 @@ $(OUTDIR)/trdp-md-reptestreplier: test/mdpatterns/rep-testreplier.c $(STATS_SRC)
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/vtest: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building vtest application $(@F)'
 			$(CC) test/diverse/vtest.c \
 			    -ltrdp \
@@ -494,7 +487,7 @@ $(OUTDIR)/vtest: $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/vostest: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/vostest$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building VOS test application $(@F)'
 			$(CC) test/diverse/LibraryTests.c \
 			    -ltrdp \
@@ -502,7 +495,7 @@ $(OUTDIR)/vostest: $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/pd_responder: $(OUTDIR)/libtrdp.a pd_responder.c
+$(OUTDIR)/pd_responder$(EXEEXT): $(OUTDIR)/libtrdp.a pd_responder.c
 			@$(ECHO) ' ### Building PD test application $(@F)'
 			$(CC) test/diverse/pd_responder.c \
 			    -ltrdp \
@@ -510,7 +503,7 @@ $(OUTDIR)/pd_responder: $(OUTDIR)/libtrdp.a pd_responder.c
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/testSub: $(OUTDIR)/libtrdp.a subTest.c
+$(OUTDIR)/testSub$(EXEEXT): $(OUTDIR)/libtrdp.a subTest.c
 			@$(ECHO) ' ### Building subscribe PD test application $(@F)'
 			$(CC) test/diverse/subTest.c \
 			    -ltrdp \
@@ -518,7 +511,7 @@ $(OUTDIR)/testSub: $(OUTDIR)/libtrdp.a subTest.c
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/pdPull: $(OUTDIR)/libtrdp.a pdPull.c
+$(OUTDIR)/pdPull$(EXEEXT): $(OUTDIR)/libtrdp.a pdPull.c
 			@$(ECHO) ' ### Building PD pull test application $(@F)'
 			$(CC) test/diverse/pdPull.c \
 			    -ltrdp \
@@ -526,7 +519,7 @@ $(OUTDIR)/pdPull: $(OUTDIR)/libtrdp.a pdPull.c
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/localtest:   localtest/api_test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/localtest$(EXEEXT):   localtest/api_test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
 			$(CC) $^  \
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
@@ -534,7 +527,7 @@ $(OUTDIR)/localtest:   localtest/api_test.c  $(OUTDIR)/libtrdp.a $(addprefix $(O
 				$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/localtest2:   localtest/api_test_2.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/localtest2$(EXEEXT):   localtest/api_test_2.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
 			$(CC) $^  \
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
@@ -542,7 +535,7 @@ $(OUTDIR)/localtest2:   localtest/api_test_2.c  $(OUTDIR)/libtrdp.a $(addprefix 
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/localtest3:   localtest/api_test_3.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/localtest3$(EXEEXT):   localtest/api_test_3.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
 			$(CC) $^  \
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
@@ -550,7 +543,7 @@ $(OUTDIR)/localtest3:   localtest/api_test_3.c  $(OUTDIR)/libtrdp.a $(addprefix 
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/localtest4:   localtest/api_test_4.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/localtest4$(EXEEXT):   localtest/api_test_4.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
 			$(CC) $^  \
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
@@ -558,7 +551,7 @@ $(OUTDIR)/localtest4:   localtest/api_test_4.c  $(OUTDIR)/libtrdp.a $(addprefix 
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/test_marshalling:   marshalling/test_marshalling.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
+$(OUTDIR)/test_marshalling$(EXEEXT):   marshalling/test_marshalling.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
 			$(CC) $^  \
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
@@ -566,7 +559,7 @@ $(OUTDIR)/test_marshalling:   marshalling/test_marshalling.c  $(OUTDIR)/libtrdp.
 			$(LDFLAGS)
 			@$(STRIP) $@
 
-$(OUTDIR)/MCreceiver: $(OUTDIR)/libtrdp.a
+$(OUTDIR)/MCreceiver$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MC joiner application $(@F)'
 			$(CC) test/diverse/MCreceiver.c \
 				-ltrdp \
@@ -574,7 +567,7 @@ $(OUTDIR)/MCreceiver: $(OUTDIR)/libtrdp.a
 				-o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/pdMcRouting: $(OUTDIR)/libtrdp.a pdMcRoutingTest.c
+$(OUTDIR)/pdMcRouting$(EXEEXT): $(OUTDIR)/libtrdp.a pdMcRoutingTest.c
 			@$(ECHO) ' ### Building PD MC routing test receiver application $(@F)'
 			$(CC) test/diverse/pdMcRoutingTest.c \
 			    -ltrdp \
@@ -582,7 +575,7 @@ $(OUTDIR)/pdMcRouting: $(OUTDIR)/libtrdp.a pdMcRoutingTest.c
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/mdDataLength: $(OUTDIR)/libtrdp.a mdDataLengthTest.c
+$(OUTDIR)/mdDataLength$(EXEEXT): $(OUTDIR)/libtrdp.a mdDataLengthTest.c
 			@$(ECHO) ' ### Building PD MC routing test receiver application $(@F)'
 			$(CC) test/diverse/mdDataLengthTest.c \
 			    -ltrdp \

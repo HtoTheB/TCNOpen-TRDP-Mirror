@@ -17,6 +17,7 @@
  *
  * $Id: trdp-md-test-vlan.c 2376 2023-02-16 14:48:01Z chris-wetzler $
  *
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *                     Copied from trdp-md-test.c revision 2376
@@ -327,7 +328,7 @@ void print_log (void *pRefCon, VOS_LOG_T category, const CHAR8 *pTime,   // time
         const char  *file = strrchr(pFile, '\\');
         _snprintf(buf, sizeof(buf), "%s%s %s@%d: %s",
                   pTime, cat[category], file ? file + 1 : pFile, line, pMsgStr);
-        OutputDebugString((LPCWSTR)buf);
+        OutputDebugStringA(buf);
     }
     else
     {

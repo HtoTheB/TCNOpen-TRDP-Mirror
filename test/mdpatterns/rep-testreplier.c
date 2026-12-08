@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: rep-testreplier.c 2495 2026-11-27 14:24:31Z b-scherer $
+ * $Id: rep-testreplier.c 2513 2026-12-08 11:20:46Z b-scherer $
  * 
+ *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-06.19: Ticket #458 Unify cmd line interfaces of tests
@@ -245,7 +246,7 @@ static void printLog(
         const char* file = strrchr(pFile, '\\');
         _snprintf(buf, sizeof(buf), "%s %s:%d %s",
             cat[category], file ? file + 1 : pFile, line, pMsgStr);
-        OutputDebugString((LPCWSTR)buf);
+        OutputDebugStringA(buf);
     }
     else
     {

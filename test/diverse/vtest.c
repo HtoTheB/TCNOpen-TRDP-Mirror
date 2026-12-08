@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: vtest.c 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: vtest.c 2513 2026-12-08 11:20:46Z b-scherer $
  *
+ *      BS 2026-12-08: Ticket #486 Added test for monotonic clock and vos_getRealTime
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08.09: Ticket #375 Replaced parameters of vos_memCount to prevent alignment issues
  *     AHW 2021-05-06: Ticket #322 Subscriber multicast message routing in multi-home device
@@ -27,7 +28,14 @@
 #include "printOwnStatistics.h"
 #include "getopt.h"
 
-#define APP_VERSION         "1.5"
+#if defined(WIN32) || defined(WIN64)
+#include <windows.h>
+#else
+#include <time.h>
+#include <errno.h>
+#endif
+
+#define APP_VERSION         "2.0"
 #define APP_USE             "This tool tests the VOS layer."
 
 static FILE *pLogFile;
@@ -76,6 +84,23 @@ void dbgOut(
 
         fflush(pLogFile);
     }
+}
+
+static void testSleep(unsigned int milliseconds)
+{
+#if defined(WIN32) || defined(WIN64)
+    Sleep(milliseconds);
+#else
+    struct timespec ts;
+
+    ts.tv_sec = milliseconds / 1000;
+    ts.tv_nsec = (milliseconds % 1000) * 1000000L;
+
+    while (nanosleep(&ts, &ts) == -1 && errno == EINTR)
+    {
+        /* Retry remaining sleep time */
+    }
+#endif
 }
 
 
@@ -644,6 +669,17 @@ THREAD_ERR_T L3_test_thread_getTime()
    vos_getTime(&sysTime);
    vos_printLog(VOS_LOG_USR, "[THREAD_GETTIME] time is: %lu:%lu\n", (long unsigned int)sysTime.tv_sec, (long unsigned int)sysTime.tv_usec);
    vos_printLogStr(VOS_LOG_USR, "[THREAD_GETTIME] finished \n");
+   return THREAD_NO_ERR;
+}
+
+THREAD_ERR_T L3_test_thread_getRealTime()
+{
+   VOS_TIMEVAL_T sysTime;
+
+   vos_printLogStr(VOS_LOG_USR, "[THREAD_GETREALTIME] start...\n");
+   vos_getRealTime(&sysTime);
+   vos_printLog(VOS_LOG_USR, "[THREAD_GETREALTIME] time is: %lu:%lu\n", (long unsigned int)sysTime.tv_sec, (long unsigned int)sysTime.tv_usec);
+   vos_printLogStr(VOS_LOG_USR, "[THREAD_GETREALTIME] finished \n");
    return THREAD_NO_ERR;
 }
 
@@ -2415,6 +2451,7 @@ THREAD_ERR_T L2_test_thread()
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
    errcnt += L3_test_thread_init();
    errcnt += L3_test_thread_getTime();
+   errcnt += L3_test_thread_getRealTime();
    errcnt += L3_test_thread_getTimeStamp();
    errcnt += L3_test_thread_addTime();
    errcnt += L3_test_thread_subTime();
@@ -2845,6 +2882,82 @@ UINT32 L1_test_basic(UINT32 testCnt, TEST_IP_CONFIG_T ipCfg)
    return errcnt;
 }
 
+UINT32 special_monotonic()
+{
+   VOS_TIMEVAL_T current;
+   VOS_TIMEVAL_T previous = {0, 0};
+   VOS_TIMEVAL_T first = {0, 0};
+   int i;
+   UINT32 errcnt = 0;
+
+   gPDebugFunction = dbgOut;
+   vos_printLogStr(VOS_LOG_USR, "Monotonic clock test start\n");
+   
+   for (i = 0; i < 100000; i++)
+   {
+      if (i > 0 && i % 10000 == 0)
+      {
+         testSleep(100);
+      }
+
+      vos_getTime(&current);
+
+      if (i == 0)
+      {
+         first = current;
+      }
+
+      if (i % 1000 == 0)
+      {
+         vos_printLog(VOS_LOG_USR,
+                     "[THREAD_GETTIME] %ld:%06ld\n",
+                     (long)current.tv_sec,
+                     (long)current.tv_usec);
+      }
+
+      /* Check microsecond range */
+      if (current.tv_usec < 0 || current.tv_usec >= 1000000)
+      {
+         vos_printLog(VOS_LOG_ERROR,
+                        "Invalid microsecond value (tv_usec = %ld)!\n", (long)current.tv_usec);
+         errcnt++;
+      }
+
+      /* Check monotonicity */
+      if (i > 0 &&
+         (current.tv_sec < previous.tv_sec ||
+            (current.tv_sec == previous.tv_sec &&
+            current.tv_usec < previous.tv_usec)))
+      {
+         vos_printLogStr(VOS_LOG_ERROR,
+                        "Monotonicity violation!\n");
+         vos_printLog(VOS_LOG_ERROR,
+                  "    Previous time = %ld:%06ld  ;  Current time = %ld:%06ld\n",
+                  (long)previous.tv_sec,
+                  (long)previous.tv_usec,
+                  (long)current.tv_sec,
+                  (long)current.tv_usec);
+         errcnt++;
+      }
+
+      previous = current;
+   }
+
+   if (current.tv_sec == first.tv_sec &&
+      current.tv_usec == first.tv_usec)
+   {
+      vos_printLogStr(VOS_LOG_ERROR,
+                     "Monotonic clock did not advance!\n");
+      errcnt++;
+   }
+
+   vos_printLog(VOS_LOG_USR,
+             "Monotonic clock test finished with %u errors\n",
+             (unsigned int)errcnt);
+
+   return errcnt;
+}
+
 /**********************************************************************************************************************/
 /* Print a sensible usage message */
 void usage(const char* appName)
@@ -2857,6 +2970,7 @@ void usage(const char* appName)
         "-t <target IP address>    in dotted decimal\n"
         "-m <multicast IP address> in dotted decimal  (default 239.2.24.1)\n"
         "-l <file>                 log file name      (e.g. test.txt)\n"
+        "-s [monotonic]            execute special tests\n"
         "-v                        print version and quit\n"
     );
 }
@@ -2874,8 +2988,7 @@ int main(int argc, char *argv[])
    UINT32 totalErrors = 0;
    int ch;
    char filename[TRDP_MAX_FILE_NAME_LEN] = { 0 };
-
-   printf("TRDP VOS test program, version 0\n");
+   char testIdentifier[TRDP_MAX_FILE_NAME_LEN] = { 0 };
 
    /* initialize test options */
    ipCfg.mcIP = vos_dottedIP("239.2.24.1");                /* default multicast address */
@@ -2883,7 +2996,7 @@ int main(int argc, char *argv[])
 
    /* get the arguments/options */
    while ((ch = getopt(argc, argv,
-       "t:o:m:l:h?v"
+       "t:o:m:l:s:h?v"
    )) != -1)
    {
        switch (ch)
@@ -2940,6 +3053,11 @@ int main(int argc, char *argv[])
            pLogFile = fopen(optarg, "w");
            break;
        }
+       case 's':
+       {    /*  Special test identifier   */
+           strncpy(testIdentifier, optarg, sizeof(testIdentifier) - 1);
+           break;
+       }
 
        case 'h':
        case '?':
@@ -2955,32 +3073,49 @@ int main(int argc, char *argv[])
 
    printf("%s: Version %s\t(%s - %s)\n%s\n", argv[0], APP_VERSION, __DATE__, __TIME__, APP_USE);
 
-   if (!ipCfg.srcIP || !ipCfg.dstIP || !vos_isMulticast(ipCfg.mcGrp))
+   if (testIdentifier[0] != '\0')
+   {
+      if (strcmp(testIdentifier, "monotonic") == 0)
+      {
+         totalErrors += special_monotonic();
+      }
+      else
+      {
+         printf("Unknown special test: %s\n", testIdentifier);
+         return 1;
+      }
+   }
+   else if (!ipCfg.srcIP || !ipCfg.dstIP || !vos_isMulticast(ipCfg.mcGrp))
    {
       printf("invalid input arguments\n");
       usage(argv[0]);
       return 1;
-   }
+   } else {
 
 #ifdef SIM
-   if (!SimSetHostIp(argv[1]))
-	   printf("Failed to set sim host IP.");
+      if (!SimSetHostIp(argv[1]))
+         printf("Failed to set sim host IP.");
 
-   if (argc < 5)
-   {
-       printf("In simulation mode an extra last argument is required <Unike thread prefix>\n");
-       return 1;
-   }
-   vos_setTimeSyncPrefix(argv[5]);
+      if (argc < 5)
+      {
+         printf("In simulation mode an extra last argument is required <Unike thread prefix>\n");
+         return 1;
+      }
+      vos_setTimeSyncPrefix(argv[5]);
 #endif
 
-   for (testCnt = 0; testCnt < N_ITERATIONS; testCnt++)
-   {
-      totalErrors += L1_test_basic(testCnt, ipCfg);
+      for (testCnt = 0; testCnt < N_ITERATIONS; testCnt++)
+      {
+         totalErrors += L1_test_basic(testCnt, ipCfg);
+      }
    }
+
    printf("\n\nTOTAL ERRORS = %i\n", totalErrors);
 
-   fclose(pLogFile);
+   if (pLogFile)
+   {
+      fclose(pLogFile);
+   }
 
    return totalErrors;
 }
