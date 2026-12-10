@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: vos_thread.c 2514 2026-12-10 12:39:09Z b-scherer $
+ * $Id: vos_thread.c 2515 2026-12-10 13:04:56Z b-scherer $
  *
+ *      BS 2026-12-10: Ticket #489 Fix macOS timing emulation in POSIX VOS
  *      BS 2026-12-10: Ticket #488 Fix POSIX cyclic thread scheduling and time handling
  *     AHW 2024-03-22: Ticket #445 Fix and improve QNX support 
  *     AHW 2024-02-07: Ticket #447 Wrong errno handling in vos_threadDelay() function
@@ -185,119 +186,188 @@ int sched_getattr (pid_t                pid,
 #ifdef __APPLE__
 static int  sSemCount = 1;
 
+#define IV_1E9 1000000000
+
 static int sem_timedwait (sem_t *sem, const struct timespec *abs_timeout)
 {
     /* sem_timedwait() is not supported by DARWIN / Mac OS X!  */
-    /* This is a very simple replacement - only suitable for debugging/testing!!!
-       It will fail if there are more than 2 threads waiting... */
-    VOS_TIMEVAL_T now, timeOut;
+    /* Polling replacement - only suitable for debugging/testing!!!
+       abs_timeout is an absolute CLOCK_MONOTONIC time, as produced by vos_semaTake() on Apple.
+       Polling interval is 10 ms, but a sleep never exceeds the remaining timeout.
+       Requires macOS 10.12+ (clock_gettime() with CLOCK_MONOTONIC); no fallback for older versions. */
+    struct timespec now;
 
-    timeOut.tv_sec  = abs_timeout->tv_sec;
-    timeOut.tv_usec = (__darwin_suseconds_t) abs_timeout->tv_nsec * 1000;
-
-    for (;; )
+    if (sem == NULL || abs_timeout == NULL || abs_timeout->tv_sec < 0 ||
+        abs_timeout->tv_nsec < 0 || abs_timeout->tv_nsec >= IV_1E9)
     {
+        errno = EINVAL;
+        return -1;
+    }
+
+    for (;;)
+    {
+        time_t      secs;
+        long long   remNs;
+        useconds_t  sleepUs;
+
         if (sem_trywait(sem) == 0)
         {
             return 0;
         }
-        usleep(10000u);      /* cancellation point */
-        if (errno == EINTR)
+        if (errno != EAGAIN)
         {
-            break;
+            return -1;                  /* EINVAL, EBADF, ... */
         }
-        vos_getTime(&now);
-        if (vos_cmpTime(&timeOut, &now) < 0)
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        {
+            return -1;
+        }
+        if (now.tv_sec > abs_timeout->tv_sec ||
+            (now.tv_sec == abs_timeout->tv_sec && now.tv_nsec >= abs_timeout->tv_nsec))
         {
             errno = ETIMEDOUT;
-            break;
+            return -1;
+        }
+
+        /* remaining time, capped to the 10 ms polling interval, rounded up to 1 us */
+        secs    = abs_timeout->tv_sec - now.tv_sec;
+        remNs   = (secs > 1) ? IV_1E9 : (long long) secs * IV_1E9 + (abs_timeout->tv_nsec - now.tv_nsec);
+        sleepUs = (remNs >= 10000000LL) ? 10000u : (useconds_t) ((remNs + 999LL) / 1000LL);
+
+        if (usleep(sleepUs) != 0)       /* cancellation point, errno (EINTR) preserved */
+        {
+            return -1;
         }
     }
-
-    return -1;
 }
-
-/* MacOS and iOS have no implementation of clock_nanosleep(), for testing purposes we emulate this.
-    Part of this code is taken from https://metacpan.org/source/ATOOMIC/Time-HiRes-1.9760/HiRes.xs
-        (thanx to Douglas E. Wegscheid, Jarkko Hietaniemi, Andrew Main)
- */
 
 #include <mach/mach_time.h>
 
 #ifndef TIMER_ABSTIME
 #  define TIMER_ABSTIME   0x01
 #endif
-#define IV_1E9 1000000000
 
-
-static uint64_t absolute_time_init;
-static mach_timebase_info_data_t timebase_info;
-static struct timespec timespec_init;
-
-static int darwin_time_init ()
+/* Returns value * mul / div without intermediate overflow, saturated to UINT64_MAX (div != 0).
+   mul and div come from mach_timebase_info() and are at most 2^32, so r * mul cannot overflow. */
+static uint64_t darwin_scaleSat (uint64_t value, uint64_t mul, uint64_t div)
 {
-    struct timeval tv;
-    int success = 1;
+    uint64_t q = value / div;
+    uint64_t r = value % div;
+    uint64_t hi;
+    uint64_t lo;
 
-    if (absolute_time_init == 0)
+    if (q > UINT64_MAX / mul)
     {
-        /* mach_absolute_time() cannot fail */
-        absolute_time_init = mach_absolute_time();
-        success = mach_timebase_info(&timebase_info) == KERN_SUCCESS;
-        if (success)
-        {
-            success = gettimeofday(&tv, NULL) == 0;
-            if (success)
-            {
-                timespec_init.tv_sec  = tv.tv_sec;
-                timespec_init.tv_nsec = tv.tv_usec * 1000;
-            }
-        }
+        return UINT64_MAX;
     }
-    return success;
+    hi = q * mul;
+    lo = (r * mul) / div;
+    return (hi > UINT64_MAX - lo) ? UINT64_MAX : hi + lo;
 }
 
+/* Validates the Mach timebase before it is used as a divisor. */
+static int darwin_timebase (mach_timebase_info_data_t *pTb)
+{
+    return (mach_timebase_info(pTb) == KERN_SUCCESS) && (pTb->numer != 0u) && (pTb->denom != 0u);
+}
+
+/* Returns sec * 1e9 + nsec, saturated to UINT64_MAX. Requires sec >= 0 and 0 <= nsec < 1e9. */
+static uint64_t darwin_tsToNs (time_t sec, long nsec)
+{
+    uint64_t s = (uint64_t) sec;
+
+    if (s > (UINT64_MAX - (uint64_t) nsec) / IV_1E9)
+    {
+        return UINT64_MAX;
+    }
+    return s * IV_1E9 + (uint64_t) nsec;
+}
+
+/* MacOS and iOS have no implementation of clock_nanosleep(), for testing purposes we emulate this.
+    Part of this code is taken from https://metacpan.org/source/ATOOMIC/Time-HiRes-1.9760/HiRes.xs
+        (thanx to Douglas E. Wegscheid, Jarkko Hietaniemi, Andrew Main)
+    Only CLOCK_MONOTONIC is supported. Deadlines are converted to mach_absolute_time() ticks at the
+    point of the call, so the CLOCK_MONOTONIC and mach_absolute_time() origins are never mixed.
+    mach_wait_until() is not a cancellation point: a pending cancel is acted on only after it returns,
+    so the cancellation latency is up to the requested interval (up to ~1 s for 999999 us).
+    Requires macOS 10.12+ (clock_gettime() with CLOCK_MONOTONIC); no fallback for older versions.
+ */
 static int clock_nanosleep (
     clockid_t clock_id, int flags,
     const struct timespec *rqtp,
     struct timespec *rmtp)
 {
-    if (darwin_time_init())
+    mach_timebase_info_data_t tb;
+    struct timespec now;
+    uint64_t waitNs;
+    uint64_t waitTicks;
+    uint64_t nowTicks;
+    uint64_t deadline;
+    kern_return_t kr;
+
+    if (clock_id != CLOCK_MONOTONIC || (flags & ~TIMER_ABSTIME) != 0 || rqtp == NULL ||
+        rqtp->tv_sec < 0 || rqtp->tv_nsec < 0 || rqtp->tv_nsec >= IV_1E9 || !darwin_timebase(&tb))
     {
-        switch (clock_id)
-        {
-            case CLOCK_REALTIME:            /* defined as 0 */
-#if defined CLOCK_MONOTONIC            
-            case CLOCK_MONOTONIC:           /* defined as 1 */
-#endif
-            {
-                uint64_t nanos = (uint64_t) rqtp->tv_sec * IV_1E9 + (uint64_t) rqtp->tv_nsec;
-                int success;
-                if ((flags & TIMER_ABSTIME))
-                {
-                    uint64_t back = (uint64_t) timespec_init.tv_sec * IV_1E9 + (uint64_t) timespec_init.tv_nsec;
-                    nanos = nanos > back ? nanos - back : 0;
-                }
-                success = mach_wait_until(mach_absolute_time() + nanos) == KERN_SUCCESS;
-
-                /* In the relative sleep, the rmtp should be filled in with
-                 * the 'unused' part of the rqtp in case the sleep gets
-                 * interrupted by a signal.  But it is unknown how signals
-                 * interact with mach_wait_until().  In the absolute sleep,
-                 * the rmtp should stay untouched. */
-                rmtp->tv_sec  = 0;
-                rmtp->tv_nsec = 0;
-
-                return success;
-            }
-
-            default:
-                break;
-        }
+        return EINVAL;
     }
 
-    errno = EINVAL;
-    return -1;
+    if ((flags & TIMER_ABSTIME) != 0)
+    {
+        /* Remaining monotonic duration only; a deadline already in the past gives waitNs = 0. */
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        {
+            return errno;
+        }
+        if (rqtp->tv_sec < now.tv_sec || (rqtp->tv_sec == now.tv_sec && rqtp->tv_nsec <= now.tv_nsec))
+        {
+            waitNs = 0u;
+        }
+        else
+        {
+            time_t  sec  = rqtp->tv_sec - now.tv_sec;
+            long    nsec = rqtp->tv_nsec - now.tv_nsec;
+
+            if (nsec < 0)
+            {
+                sec--;
+                nsec += IV_1E9;
+            }
+            waitNs = darwin_tsToNs(sec, nsec);
+        }
+    }
+    else
+    {
+        waitNs = darwin_tsToNs(rqtp->tv_sec, rqtp->tv_nsec);
+    }
+
+    /* ns -> Mach ticks: ticks = ns * denom / numer */
+    waitTicks = darwin_scaleSat(waitNs, tb.denom, tb.numer);
+    nowTicks  = mach_absolute_time();
+    deadline  = (waitTicks > UINT64_MAX - nowTicks) ? UINT64_MAX : nowTicks + waitTicks;
+
+    kr = mach_wait_until(deadline);
+    if (kr == KERN_SUCCESS)
+    {
+        return 0;
+    }
+    if (kr == KERN_ABORTED)
+    {
+        /* KERN_ABORTED is returned when the wait is aborted (thread_abort()), not for a POSIX signal:
+           a signal does not end mach_wait_until(). The EINTR mapping only matches the POSIX retry contract.
+           POSIX: rmtp is set only for an interrupted relative sleep; absolute sleeps leave it untouched. */
+        if (rmtp != NULL && (flags & TIMER_ABSTIME) == 0)
+        {
+            uint64_t remNs;
+
+            nowTicks = mach_absolute_time();
+            /* Mach ticks -> ns: ns = ticks * numer / denom */
+            remNs = darwin_scaleSat((deadline > nowTicks) ? deadline - nowTicks : 0u, tb.numer, tb.denom);
+            rmtp->tv_sec  = (time_t) (remNs / IV_1E9);
+            rmtp->tv_nsec = (long) (remNs % IV_1E9);
+        }
+        return EINTR;
+    }
+    return EINVAL;
 }
 
 #endif
