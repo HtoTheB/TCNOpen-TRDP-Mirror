@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2514 2026-12-10 12:39:09Z b-scherer $
+#// $Id: Makefile 2516 2026-12-10 13:31:28Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -9,6 +9,7 @@
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-12-10: Added GCC static analysis target for TRDP production sources
 #// BS 2026-12-10: Added missing build dependencies for some test applications
 #// BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
 #// BS 2026-12-04: Added automatic SVN revision based versioning for trunk builds
@@ -213,6 +214,10 @@ ifeq ($(FULL_BUILD), 1)
     TRDP_OBJS += $(TRDP_OPT_OBJS)
 endif
 
+.PHONY: all debug outdir libtrdp libtrdpap example tsn test pdtest mdtest \
+	vtests xml highperf vlan marshall clean unconfig distclean lint loutdir \
+	doc install help analyze
+
 all:	$(TARGETS)
 
 debug:
@@ -225,6 +230,38 @@ outdir:
 libtrdp:	outdir $(OUTDIR)/libtrdp.a
 
 libtrdpap:	outdir $(OUTDIR)/libtrdpap.a
+
+analyze:
+	@if [ "$(TARGET_OS)" != "LINUX" ]; then \
+		echo "Select a Linux configuration first, e.g. make LINUX_config" >&2; exit 1; \
+	fi
+	@command -v $(firstword $(CC)) >/dev/null 2>&1 || { \
+		echo "Configured compiler not found: $(CC)" >&2; exit 1; \
+	}
+	@printf '' | $(CC) $(CFLAGS) $(INCLUDES) -fanalyzer -x c -c -o /dev/null - || { \
+		echo "Compiler does not support -fanalyzer or the configuration is invalid" >&2; exit 1; \
+	}
+	@count=0; missing=0; failures=0; \
+	for obj in $(sort $(notdir $(TRDP_OBJS) $(TRDP_OPT_OBJS))); do \
+		src=; \
+		for dir in src/common src/vos/common src/vos/$(TARGET_VOS); do \
+			if [ -f "$$dir/$${obj%.o}.c" ]; then \
+				src="$$dir/$${obj%.o}.c"; break; \
+			fi; \
+		done; \
+		if [ -z "$$src" ]; then \
+			echo "Production source not found for $$obj" >&2; \
+			missing=$$((missing + 1)); continue; \
+		fi; \
+		echo "Analyzing $$src"; \
+		count=$$((count + 1)); \
+		if ! $(CC) $(CFLAGS) $(INCLUDES) -fanalyzer -c "$$src" -o /dev/null; then \
+			echo "Compilation failed: $$src" >&2; \
+			failures=$$((failures + 1)); \
+		fi; \
+	done; \
+	echo "Analyzed: $$count source file(s); missing: $$missing; compilation failures: $$failures"; \
+	test "$$missing" -eq 0 && test "$$failures" -eq 0
 
 example:	$(OUTDIR)/echoCallback$(EXEEXT) $(OUTDIR)/receivePolling$(EXEEXT) $(OUTDIR)/sendHello$(EXEEXT) $(OUTDIR)/receiveHello$(EXEEXT) $(OUTDIR)/sendData$(EXEEXT) $(OUTDIR)/sourceFiltering$(EXEEXT)
 
@@ -706,6 +743,7 @@ help:
 	@$(ECHO) " " >&2
 	@$(ECHO) "Static analysis (currently in prototype state) " >&2
 	@$(ECHO) "  * make lint      - build LINT analysis files using the LINT binary under $FLINT" >&2
+	@$(ECHO) "  * make analyze   - analyze production sources using GCC -fanalyzer" >&2
 	@$(ECHO) " " >&2
 	@$(ECHO) "Build tree clean up helpers" >&2
 	@$(ECHO) "  * make clean     - remove all binaries and objects of the current target" >&2
