@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2513 2026-12-08 11:20:46Z b-scherer $
+#// $Id: Makefile 2514 2026-12-10 12:39:09Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -9,6 +9,7 @@
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-12-10: Added missing build dependencies for some test applications
 #// BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
 #// BS 2026-12-04: Added automatic SVN revision based versioning for trunk builds
 #// BS 2026-11-27: Added missing module printOwnStatistics for building test applications
@@ -479,7 +480,7 @@ $(OUTDIR)/trdp-md-reptestreplier$(EXEEXT): test/mdpatterns/rep-testreplier.c $(S
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a
+$(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a vtest.c
 			@$(ECHO) ' ### Building vtest application $(@F)'
 			$(CC) test/diverse/vtest.c \
 			    -ltrdp \
@@ -487,7 +488,7 @@ $(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a
 			    -o $@
 			@$(STRIP) $@
 
-$(OUTDIR)/vostest$(EXEEXT): $(OUTDIR)/libtrdp.a
+$(OUTDIR)/vostest$(EXEEXT): $(OUTDIR)/libtrdp.a LibraryTests.c
 			@$(ECHO) ' ### Building VOS test application $(@F)'
 			$(CC) test/diverse/LibraryTests.c \
 			    -ltrdp \

@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: vtest.c 2513 2026-12-08 11:20:46Z b-scherer $
+ * $Id: vtest.c 2514 2026-12-10 12:39:09Z b-scherer $
  *
+ *      BS 2026-12-10: Ticket #488 Added test for POSIX cyclic thread scheduling and time handling
  *      BS 2026-12-08: Ticket #486 Added test for monotonic clock and vos_getRealTime
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
  *      SB 2021-08.09: Ticket #375 Replaced parameters of vos_memCount to prevent alignment issues
@@ -33,9 +34,13 @@
 #else
 #include <time.h>
 #include <errno.h>
+#if defined(POSIX)
+#include <pthread.h>
+#include <sched.h>
+#endif
 #endif
 
-#define APP_VERSION         "2.0"
+#define APP_VERSION         "2.1"
 #define APP_USE             "This tool tests the VOS layer."
 
 static FILE *pLogFile;
@@ -2959,6 +2964,208 @@ UINT32 special_monotonic()
 }
 
 /**********************************************************************************************************************/
+#if defined(POSIX)
+
+#define POSIX_THREADING_TIMEOUT_S   2u
+
+typedef struct
+{
+    pthread_mutex_t mutex;
+    pthread_cond_t  cond;
+    BOOL8           cyclicStarted;     /* set by the first cyclic callback */
+    BOOL8           nonCyclicDone;     /* set by the non-cyclic callback */
+    UINT32          nonCyclicRuns;
+    UINT32          cyclicRuns;
+    UINT32          cyclicPolicyErrors;
+} POSIX_THREADING_CTX_T;
+
+static POSIX_THREADING_CTX_T gPosixCtx;
+
+static void posixNonCyclicFunc (void *pArg)
+{
+    POSIX_THREADING_CTX_T *pCtx = (POSIX_THREADING_CTX_T *) pArg;
+
+    (void) pthread_mutex_lock(&pCtx->mutex);
+    pCtx->nonCyclicRuns++;
+    pCtx->nonCyclicDone = TRUE;
+    (void) pthread_cond_broadcast(&pCtx->cond);
+    (void) pthread_mutex_unlock(&pCtx->mutex);
+}
+
+static void posixCyclicFunc (void *pArg)
+{
+    POSIX_THREADING_CTX_T *pCtx = (POSIX_THREADING_CTX_T *) pArg;
+    struct sched_param    param = {0};
+    BOOL8                 policyOk;
+
+    /* pid 0 refers to the calling (cyclic) thread */
+    policyOk = (sched_getscheduler(0) == SCHED_OTHER) &&
+               (sched_getparam(0, &param) == 0) &&
+               (param.sched_priority == 0);
+
+    (void) pthread_mutex_lock(&pCtx->mutex);
+    pCtx->cyclicRuns++;
+    if (!policyOk)
+    {
+        pCtx->cyclicPolicyErrors++;
+    }
+    pCtx->cyclicStarted = TRUE;
+    (void) pthread_cond_broadcast(&pCtx->cond);
+    (void) pthread_mutex_unlock(&pCtx->mutex);
+}
+
+/* Wait until *pFlag is set, bounded by POSIX_THREADING_TIMEOUT_S. Returns TRUE if the flag was set. */
+static BOOL8 posixWaitFlag (BOOL8 *pFlag)
+{
+    struct timespec deadline;
+    int             rc = 0;
+    BOOL8           flagSet;
+
+    if (clock_gettime(CLOCK_REALTIME, &deadline) != 0)
+    {
+        return FALSE;
+    }
+    deadline.tv_sec += POSIX_THREADING_TIMEOUT_S;
+
+    (void) pthread_mutex_lock(&gPosixCtx.mutex);
+    while ((!*pFlag) && (rc == 0))
+    {
+        rc = pthread_cond_timedwait(&gPosixCtx.cond, &gPosixCtx.mutex, &deadline);
+    }
+    flagSet = *pFlag;
+    (void) pthread_mutex_unlock(&gPosixCtx.mutex);
+
+    return flagSet;
+}
+
+/* Runs in a dedicated test process (-s posix_threading) that exits right after this function returns.
+   Detached threads and the synchronization objects are therefore released by process exit, so they are
+   neither joined nor destroyed here. */
+UINT32 special_posix_threading()
+{
+    UINT32              errcnt = 0u;
+    VOS_THREAD_T        thread = NULL;
+    VOS_THREAD_T        cyclicThread = NULL;
+    VOS_ERR_T           res = VOS_UNKNOWN_ERR;
+    struct sched_param  callerParamBefore = {0};
+    struct sched_param  callerParamAfter = {0};
+    int                 callerPolicyBefore = -1;
+    int                 callerPolicyAfter = -1;
+    UINT32              cyclicRuns = 0u;
+    UINT32              cyclicPolicyErrors = 0u;
+    UINT32              nonCyclicRuns = 0u;
+
+    memset(&gPosixCtx, 0, sizeof(gPosixCtx));
+    gPDebugFunction = dbgOut;
+
+    /* Special tests bypass L3_test_thread_init(), so initialize the thread library here */
+    if (vos_threadInit() != VOS_NO_ERR)
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] vos_threadInit() Error\n");
+        return 1u;
+    }
+    if (pthread_mutex_init(&gPosixCtx.mutex, NULL) != 0)
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] pthread_mutex_init() Error\n");
+        return 1u;
+    }
+    if (pthread_cond_init(&gPosixCtx.cond, NULL) != 0)
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] pthread_cond_init() Error\n");
+        return 1u;
+    }
+
+    callerPolicyBefore = sched_getscheduler(0);
+    if ((callerPolicyBefore == -1) || (sched_getparam(0, &callerParamBefore) != 0))
+    {
+        errcnt++;
+    }
+
+    /* Invalid combinations are rejected before any thread is created */
+    res = vos_threadCreateSync(&thread, "p_o5", VOS_THREAD_POLICY_OTHER, 5, 0, NULL, 0,
+                               posixNonCyclicFunc, &gPosixCtx);
+    if ((res != VOS_PARAM_ERR) || (thread != NULL)) { errcnt++; }
+    res = vos_threadCreateSync(&thread, "p_f0", VOS_THREAD_POLICY_FIFO, 0, 0, NULL, 0,
+                               posixNonCyclicFunc, &gPosixCtx);
+    if ((res != VOS_PARAM_ERR) || (thread != NULL)) { errcnt++; }
+    res = vos_threadCreateSync(&thread, "p_r0", VOS_THREAD_POLICY_RR, 0, 0, NULL, 0,
+                               posixNonCyclicFunc, &gPosixCtx);
+    if ((res != VOS_PARAM_ERR) || (thread != NULL)) { errcnt++; }
+    res = vos_threadCreateSync(&thread, "p_unk", (VOS_THREAD_POLICY_T) 99, 0, 0, NULL, 0,
+                               posixNonCyclicFunc, &gPosixCtx);
+    if ((res != VOS_PARAM_ERR) || (thread != NULL)) { errcnt++; }
+
+    /* Non-cyclic OTHER/0 runs once and exits by itself; wait for its callback */
+    res = vos_threadCreateSync(&thread, "p_nc", VOS_THREAD_POLICY_OTHER, 0, 0, NULL, 0,
+                               posixNonCyclicFunc, &gPosixCtx);
+    if ((res != VOS_NO_ERR) || (thread == NULL))
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] non-cyclic thread creation failed\n");
+        errcnt++;
+    }
+    else if (!posixWaitFlag(&gPosixCtx.nonCyclicDone))
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] non-cyclic callback not executed\n");
+        errcnt++;
+    }
+
+    /* Cyclic OTHER/0, 10 ms interval: wait for the first callback, run about 1 s, then cancel */
+    res = vos_threadCreateSync(&cyclicThread, "p_cyc", VOS_THREAD_POLICY_OTHER, 0, 10000u, NULL, 0,
+                               posixCyclicFunc, &gPosixCtx);
+    if ((res != VOS_NO_ERR) || (cyclicThread == NULL))
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] cyclic thread creation failed\n");
+        errcnt++;
+    }
+    else
+    {
+        if (!posixWaitFlag(&gPosixCtx.cyclicStarted))
+        {
+            vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] cyclic callback not executed\n");
+            errcnt++;
+        }
+        (void) vos_threadDelay(1000000u);   /* run window, not a readiness assumption */
+
+        /* Cancellation is asynchronous for the detached thread; its exit is not awaited */
+        res = vos_threadTerminate(cyclicThread);
+        if (res != VOS_NO_ERR)
+        {
+            vos_printLogStr(VOS_LOG_ERROR, "[POSIX_THREADING] vos_threadTerminate() Error\n");
+            errcnt++;
+        }
+    }
+
+    (void) pthread_mutex_lock(&gPosixCtx.mutex);
+    cyclicRuns = gPosixCtx.cyclicRuns;
+    cyclicPolicyErrors = gPosixCtx.cyclicPolicyErrors;
+    nonCyclicRuns = gPosixCtx.nonCyclicRuns;
+    (void) pthread_mutex_unlock(&gPosixCtx.mutex);
+
+    if (cyclicRuns < 50u) { errcnt++; }        /* ~100 expected; loose lower bound, no timing requirement */
+    if (cyclicPolicyErrors != 0u) { errcnt++; }
+    if (nonCyclicRuns != 1u) { errcnt++; }
+
+    /* The calling thread's scheduling must be unchanged */
+    callerPolicyAfter = sched_getscheduler(0);
+    if ((callerPolicyAfter == -1) || (sched_getparam(0, &callerParamAfter) != 0))
+    {
+        errcnt++;
+    }
+    else if ((callerPolicyBefore != callerPolicyAfter) ||
+             (callerParamBefore.sched_priority != callerParamAfter.sched_priority))
+    {
+        errcnt++;
+    }
+
+    vos_printLogStr(VOS_LOG_USR, (errcnt == 0u) ? "[POSIX_THREADING] all checks passed\n"
+                                                : "[POSIX_THREADING] FAILED\n");
+    vos_printLog(VOS_LOG_USR, "[POSIX_THREADING] errors: %u, cyclic runs: %u\n", errcnt, cyclicRuns);
+    return errcnt;
+}
+
+#endif /* POSIX */
+
+/**********************************************************************************************************************/
 /* Print a sensible usage message */
 void usage(const char* appName)
 {
@@ -2970,7 +3177,11 @@ void usage(const char* appName)
         "-t <target IP address>    in dotted decimal\n"
         "-m <multicast IP address> in dotted decimal  (default 239.2.24.1)\n"
         "-l <file>                 log file name      (e.g. test.txt)\n"
-        "-s [monotonic]            execute special tests\n"
+        "-s <test identifier>      execute special tests:\n"
+        "   monotonic              monotonic clock tests\n"
+#if defined(POSIX)
+        "   posix_threading        POSIX specific threading and scheduling tests\n"
+#endif
         "-v                        print version and quit\n"
     );
 }
@@ -3079,6 +3290,12 @@ int main(int argc, char *argv[])
       {
          totalErrors += special_monotonic();
       }
+#if defined(POSIX)
+      else if (strcmp(testIdentifier, "posix_threading") == 0)
+      {
+         totalErrors += special_posix_threading();
+      }
+#endif
       else
       {
          printf("Unknown special test: %s\n", testIdentifier);

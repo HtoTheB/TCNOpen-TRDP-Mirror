@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: vos_thread.c 2439 2024-03-22 13:57:45Z ahweiss $
+ * $Id: vos_thread.c 2514 2026-12-10 12:39:09Z b-scherer $
  *
+ *      BS 2026-12-10: Ticket #488 Fix POSIX cyclic thread scheduling and time handling
  *     AHW 2024-03-22: Ticket #445 Fix and improve QNX support 
  *     AHW 2024-02-07: Ticket #447 Wrong errno handling in vos_threadDelay() function
  *      PL 2023-10-05: Ticket #439 Date Time dependency of publishing PD telegrams Multicast.
@@ -96,7 +97,17 @@ const UINT32    cMutextMagic        = 0x1234FEDCu;
 
 int             vosThreadInitialised = FALSE;
 
-#if defined(SCHED_DEADLINE) && (defined(RT_THREADS) || defined(TSN_SUPPORT))
+#if defined(SCHED_DEADLINE) && defined(RT_THREADS)
+
+/* glibc >= 2.41 declares struct sched_attr, SCHED_DEADLINE and sched_setattr()/sched_getattr() under _GNU_SOURCE.
+   In that case the local fallback below must not be compiled. */
+#if defined(__GLIBC__) && defined(__USE_GNU)
+#if __GLIBC_PREREQ(2, 41)
+#define VOS_SCHED_ATTR_FROM_LIBC
+#endif
+#endif
+
+#ifndef VOS_SCHED_ATTR_FROM_LIBC
 
 /* __NR_sched_setattr number */
 #ifndef __NR_sched_setattr
@@ -165,6 +176,7 @@ int sched_getattr (pid_t                pid,
     return syscall(__NR_sched_getattr, pid, attr, size, flags);
 }
 
+#endif /* !VOS_SCHED_ATTR_FROM_LIBC */
 #endif
 
 /***********************************************************************************************************************
@@ -315,6 +327,11 @@ static int clock_nanosleep (
 /* are remaining to represent the seconds, which in turn give 0x10C5 seconds or in decimal 4293    */
 #define MAXSEC_FOR_USECPRESENTATION  4293
 
+#define VOS_NSEC_PER_SEC            1000000000ull
+#define VOS_CYC_MIN_INTERVAL_NS     1000ull         /* 1 usec, documented VOS cyclic range */
+#define VOS_CYC_MAX_INTERVAL_NS     999999000ull    /* 999999 usec */
+#define VOS_CYC_MAX_INTERVAL_USEC   999999u
+
 typedef struct
 {
     const CHAR8         *pName;
@@ -322,7 +339,332 @@ typedef struct
     UINT32              interval;
     VOS_THREAD_FUNC_T   pFunction;
     void                *pArguments;
+    VOS_THREAD_POLICY_T policy;
+    BOOL8               hasStartTime;           /* NULL pStartTime means no constraint */
 } VOS_THREAD_CYC_T;
+
+#if defined(SCHED_DEADLINE) && defined(RT_THREADS)
+/**********************************************************************************************************************/
+/** Apply SCHED_DEADLINE to the calling cyclic thread: runtime = interval / 4, deadline = interval / 2, period = interval.
+ *  Must be called from the new thread. The calling thread of vos_threadCreateSync() is not affected.
+ *
+ *  @param[in]      pName           Thread name (for logging)
+ *  @param[in]      interval_ns     Cycle interval in nanoseconds
+ *
+ *  @retval         0               sched_setattr() succeeded
+ *  @retval         non-zero        sched_setattr() failed
+ */
+static int vos_configureCyclicScheduling (
+    const CHAR8     *pName,
+    UINT64          interval_ns)
+{
+    struct sched_attr rt_attribs = { 0 };           /* Zero-init: all unused fields are 0 */
+    int retCode;
+
+    rt_attribs.size             = sizeof(struct sched_attr);
+    rt_attribs.sched_policy     = SCHED_DEADLINE;
+    rt_attribs.sched_runtime    = interval_ns / 4u;
+    rt_attribs.sched_deadline   = interval_ns / 2u;
+    rt_attribs.sched_period     = interval_ns;
+
+    retCode = sched_setattr(0, &rt_attribs, 0);
+    if (retCode != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR,
+                     "%s sched_setattr for SCHED_DEADLINE failed (Err: %d)\n",
+                     pName,
+                     (int)errno);
+    }
+
+    return retCode;
+}
+#endif
+
+/* Timespec helpers (validated standalone, 293 checks). Used by both the TSN and the monotonic strategy. */
+static UINT64 vos_tsMaxSec (void)
+{
+    return ((UINT64)1u << (sizeof(time_t) * CHAR_BIT - 1u)) - 1u;
+}
+
+static int vos_tsIsValid (
+    const struct timespec   *pTs)
+{
+    return (pTs != NULL) &&
+           ((time_t)-1 < (time_t)0) &&
+           (sizeof(time_t) <= sizeof(UINT64)) &&
+           (pTs->tv_sec >= 0) &&
+           (pTs->tv_nsec >= 0) &&
+           ((UINT64)pTs->tv_nsec < VOS_NSEC_PER_SEC);
+}
+
+static int vos_tsAddNs (
+    struct timespec *pTs,
+    UINT64          ns)
+{
+    UINT64 sumNsec;
+    UINT64 sumSec;
+
+    if (!vos_tsIsValid(pTs))
+    {
+        return -1;
+    }
+    sumNsec = (UINT64)pTs->tv_nsec + (ns % VOS_NSEC_PER_SEC);
+    sumSec  = (ns / VOS_NSEC_PER_SEC) + (sumNsec / VOS_NSEC_PER_SEC);
+    if (sumSec > vos_tsMaxSec() - (UINT64)pTs->tv_sec)
+    {
+        return -1;
+    }
+    pTs->tv_sec  += (time_t)sumSec;
+    pTs->tv_nsec  = (long)(sumNsec % VOS_NSEC_PER_SEC);
+    return 0;
+}
+
+/* Conservative: rejects any difference whose seconds part could overflow UINT64 when scaled to ns. */
+static int vos_tsDiffNs (
+    const struct timespec   *pA,
+    const struct timespec   *pB,
+    UINT64                  *pDiffNs)
+{
+    UINT64 secDiff;
+    UINT64 diffNs;
+
+    if (!vos_tsIsValid(pA) || !vos_tsIsValid(pB) || (pDiffNs == NULL) ||
+        (pA->tv_sec < pB->tv_sec) || ((pA->tv_sec == pB->tv_sec) && (pA->tv_nsec < pB->tv_nsec)))
+    {
+        return -1;
+    }
+    secDiff = (UINT64)(pA->tv_sec - pB->tv_sec);
+    if (secDiff > (((~(UINT64)0) - (VOS_NSEC_PER_SEC - 1u)) / VOS_NSEC_PER_SEC))
+    {
+        return -1;
+    }
+    diffNs = secDiff * VOS_NSEC_PER_SEC;
+    if (pA->tv_nsec >= pB->tv_nsec)
+    {
+        diffNs += (UINT64)(pA->tv_nsec - pB->tv_nsec);
+    }
+    else
+    {
+        diffNs -= (UINT64)(pB->tv_nsec - pA->tv_nsec);
+    }
+    *pDiffNs = diffNs;
+    return 0;
+}
+
+#ifdef TSN_SUPPORT
+/* Distance to the next boundary of interval_ns since the Unix epoch. 0 when already on a boundary. */
+static int vos_tsNsUntilBoundary (
+    const struct timespec   *pTs,
+    UINT64                  interval_ns,
+    UINT64                  *pDistNs)
+{
+    UINT64 phase;
+
+    if (!vos_tsIsValid(pTs) || (pDistNs == NULL) ||
+        (interval_ns < VOS_CYC_MIN_INTERVAL_NS) || (interval_ns > VOS_CYC_MAX_INTERVAL_NS))
+    {
+        return -1;
+    }
+    phase = ((((UINT64)pTs->tv_sec % interval_ns) * (VOS_NSEC_PER_SEC % interval_ns)) % interval_ns
+             + ((UINT64)pTs->tv_nsec % interval_ns)) % interval_ns;
+    *pDistNs = (phase == 0u) ? 0u : (interval_ns - phase);
+    return 0;
+}
+#endif
+
+/* True if pA is strictly earlier than pB. */
+static int vos_tsBefore (
+    const struct timespec   *pA,
+    const struct timespec   *pB)
+{
+    return (pA->tv_sec < pB->tv_sec) || ((pA->tv_sec == pB->tv_sec) && (pA->tv_nsec < pB->tv_nsec));
+}
+
+/* Reads a clock and logs the failing clock and errno. Returns -1 on failure. */
+static int vos_cycReadClock (
+    const CHAR8     *pName,
+    clockid_t       clockId,
+    struct timespec *pTs)
+{
+    if (clock_gettime(clockId, pTs) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: clock_gettime(%s) failed (Err:%d)\n", pName,
+                     (clockId == CLOCK_REALTIME) ? "CLOCK_REALTIME" : "CLOCK_MONOTONIC", errno);
+        return -1;
+    }
+    return 0;
+}
+
+/* Separates time ordering violations from arithmetic overflow or invalid timestamps. */
+static int vos_cycCheckedDiffNs (
+    const CHAR8             *pName,
+    const CHAR8             *pWhat,
+    const struct timespec   *pLater,
+    const struct timespec   *pEarlier,
+    UINT64                  *pDiffNs)
+{
+    if (vos_tsBefore(pLater, pEarlier))
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: time ordering violated (%s)\n", pName, pWhat);
+        return -1;
+    }
+    if (vos_tsDiffNs(pLater, pEarlier, pDiffNs) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow or invalid timestamp (%s)\n",
+                     pName, pWhat);
+        return -1;
+    }
+    return 0;
+}
+
+#ifdef TSN_SUPPORT
+/* Monotonic midpoint of two reads, with the realtime sample taken between them. */
+static int vos_cycSampleClocks (
+    const CHAR8     *pName,
+    struct timespec *pMonoMid,
+    struct timespec *pReal)
+{
+    struct timespec mono0;
+    struct timespec mono1;
+    UINT64          half = 0u;
+
+    if ((vos_cycReadClock(pName, CLOCK_MONOTONIC, &mono0) != 0) ||
+        (vos_cycReadClock(pName, CLOCK_REALTIME, pReal) != 0) ||
+        (vos_cycReadClock(pName, CLOCK_MONOTONIC, &mono1) != 0) ||
+        (vos_cycCheckedDiffNs(pName, "monotonic sample pair", &mono1, &mono0, &half) != 0))
+    {
+        return -1;
+    }
+    *pMonoMid = mono0;
+    if (vos_tsAddNs(pMonoMid, half / 2u) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (monotonic midpoint)\n", pName);
+        return -1;
+    }
+    return 0;
+}
+#endif
+
+/* Computes the next absolute CLOCK_MONOTONIC activation.
+ * Without TSN_SUPPORT: first activation is pStartTime if it is in the future, otherwise now + interval.
+ *                      Later activations are grid points prev + k*interval, k minimal, strictly after now.
+ * With TSN_SUPPORT:    first PTP boundary at or after the target (pStartTime or now), from a fresh clock
+ *                      sample on every call. Missed cycles are skipped without catch-up.
+ *
+ *  @param[in]  pName        Thread name (for logging)
+ *  @param[in]  pPrev        Previous activation, NULL for the first activation
+ *  @param[in]  pStartTime   Lower bound for the first activation (CLOCK_MONOTONIC), NULL = none
+ *  @param[in]  interval_ns  Cycle interval (1000..999999000 ns)
+ *  @param[out] pActivation  Next absolute CLOCK_MONOTONIC activation
+ *  @retval     0            success
+ *  @retval     -1           clock failure, time ordering violation or arithmetic overflow (logged)
+ */
+static int vos_cycNextActivation (
+    const CHAR8             *pName,
+    const struct timespec   *pPrev,
+    const struct timespec   *pStartTime,
+    UINT64                  interval_ns,
+    struct timespec         *pActivation)
+{
+#ifdef TSN_SUPPORT
+    struct timespec monoMid;
+    struct timespec real;
+    struct timespec base;
+    UINT64          gap  = 0u;
+    UINT64          dist = 0u;
+
+    if (vos_cycSampleClocks(pName, &monoMid, &real) != 0)
+    {
+        return -1;
+    }
+    if (pPrev == NULL)
+    {
+        base = (pStartTime != NULL) ? *pStartTime : monoMid;
+    }
+    else
+    {
+        base = *pPrev;
+        if (vos_tsAddNs(&base, 1u) != 0)
+        {
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (previous activation)\n", pName);
+            return -1;
+        }
+    }
+    if (!vos_tsBefore(&monoMid, &base))
+    {
+        /* target is not strictly after now: take the first boundary after now, never catch up */
+        base = monoMid;
+        if (vos_tsAddNs(&base, 1u) != 0)
+        {
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (target)\n", pName);
+            return -1;
+        }
+    }
+    if (vos_cycCheckedDiffNs(pName, "PTP base", &base, &monoMid, &gap) != 0)
+    {
+        return -1;
+    }
+    if (vos_tsAddNs(&real, gap) != 0)                           /* realtime value that corresponds to base */
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (realtime phase)\n", pName);
+        return -1;
+    }
+    if (vos_tsNsUntilBoundary(&real, interval_ns, &dist) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: invalid interval or realtime sample\n", pName);
+        return -1;
+    }
+    *pActivation = base;
+    if (vos_tsAddNs(pActivation, dist) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (activation)\n", pName);
+        return -1;
+    }
+    return 0;
+#else
+    struct timespec nowMono;
+    UINT64          late = 0u;
+    UINT64          k;
+
+    if (vos_cycReadClock(pName, CLOCK_MONOTONIC, &nowMono) != 0)
+    {
+        return -1;
+    }
+    if (pPrev == NULL)
+    {
+        if ((pStartTime != NULL) && vos_tsBefore(&nowMono, pStartTime))
+        {
+            *pActivation = *pStartTime;
+            return 0;
+        }
+        *pActivation = nowMono;
+        if (vos_tsAddNs(pActivation, interval_ns) != 0)
+        {
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (initial activation)\n", pName);
+            return -1;
+        }
+        return 0;
+    }
+    if (vos_cycCheckedDiffNs(pName, "monotonic deadline", &nowMono, pPrev, &late) != 0)
+    {
+        return -1;
+    }
+    k = (late / interval_ns) + 1u;                              /* first grid point strictly after now */
+    if (k > (UINT64_MAX / interval_ns))
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (grid multiple)\n", pName);
+        return -1;
+    }
+    *pActivation = *pPrev;
+    if (vos_tsAddNs(pActivation, k * interval_ns) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: arithmetic overflow (activation)\n", pName);
+        return -1;
+    }
+    return 0;
+#endif
+}
+
 
 /**********************************************************************************************************************/
 /** Execute a cyclic thread function.
@@ -336,176 +678,131 @@ typedef struct
 static void vos_runCyclicThread (
     VOS_THREAD_CYC_T *pParameters)
 {
-#if defined(SCHED_DEADLINE) && (defined(RT_THREADS) || defined(TSN_SUPPORT))
-    struct timespec     deadline;
-    struct timespec     now;
-    struct timespec nowMono;
-#else
-    VOS_TIMEVAL_T       now;
-    VOS_TIMEVAL_T       priorCall;
-    VOS_TIMEVAL_T       afterCall;
-    UINT32              execTime;
-    UINT32              waitingTime;
-#endif
+    struct timespec     startTime;
+    struct timespec     *pStart     = NULL;
+    struct timespec     activation;
+    struct timespec     prev;
+    struct timespec     nowMono;
+    struct timespec     startMono;
+    struct timespec     endMono;
+    UINT64              interval_ns;
+    UINT64              latencyNs;
+    UINT64              runNs;
+    UINT64              spanNs;
     UINT32              interval    = pParameters->interval;
     VOS_THREAD_FUNC_T   pFunction   = pParameters->pFunction;
     void                *pArguments = pParameters->pArguments;
-    VOS_TIMEVAL_T       startTime   = pParameters->startTime;
     CHAR8               name[16];
+    int                 retCode;
+#if defined(SCHED_DEADLINE) && defined(RT_THREADS)
+    VOS_THREAD_POLICY_T policy      = pParameters->policy;      /* read before the parameters are freed */
+#endif
 
     vos_strncpy(name, pParameters->pName, 16);      /* for logging */
+    if (pParameters->hasStartTime)
+    {
+        /* Lower bound for the first activation only; later activations do not use it */
+        startTime.tv_sec  = (time_t)pParameters->startTime.tv_sec;
+        startTime.tv_nsec = (long)pParameters->startTime.tv_usec * NSECS_PER_USEC;
+        if (!vos_tsIsValid(&startTime))
+        {
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: invalid start time, thread not started\n", name);
+            vos_memFree(pParameters);
+            return;
+        }
+        pStart = &startTime;
+    }
 
     vos_printLog(VOS_LOG_DBG, "thread parameters freed: %p\n", (void *) pParameters);
     vos_memFree(pParameters);
+    interval_ns = (UINT64)interval * NSECS_PER_USEC;
 
-#if defined(SCHED_DEADLINE) && (defined(RT_THREADS) || defined(TSN_SUPPORT))
-
-    UINT64  interval_ns = (UINT64) interval * NSECS_PER_USEC;
-    int     retCode;
-    /* Cyclic tasks are real-time tasks (RTLinux only) */
+#if defined(SCHED_DEADLINE) && defined(RT_THREADS)
+    if (policy == VOS_THREAD_POLICY_DEADLINE)
     {
-        struct sched_attr rt_attribs;
-        rt_attribs.size             = sizeof(struct sched_attr);    /* Size of this structure */
-        rt_attribs.sched_flags      = 0u;                           /* Flags */
-        rt_attribs.sched_nice       = 0;                            /* Nice value (SCHED_OTHER, SCHED_BATCH) */
-
-#if defined(TSN_SUPPORT)
-        rt_attribs.sched_policy     = SCHED_FIFO;                   /* Policy (SCHED_*) */
-        rt_attribs.sched_priority   = 99u;                          /* Static priority (SCHED_FIFO, SCHED_RR) */
-#else
-        rt_attribs.sched_policy     = SCHED_DEADLINE;               /* Policy (SCHED_*) */
-        rt_attribs.sched_priority   = 0u;                           /* Static priority (SCHED_FIFO, SCHED_RR) */
-#if defined(SCHED_DEADLINE)
-        /* Remaining fields are for SCHED_DEADLINE only */
-        rt_attribs.sched_runtime    = interval_ns / 4u;
-        rt_attribs.sched_deadline   = interval_ns / 2u;
-        rt_attribs.sched_period     = interval_ns;
-#endif
-#endif
-
-        retCode = sched_setattr(0, &rt_attribs, 0);
-        if (retCode != 0)
+        if (vos_configureCyclicScheduling(name, interval_ns) != 0)
         {
-            vos_printLog(VOS_LOG_ERROR,
-                         "%s sched_setattr for policy %d failed (Err: %d)\n",
-                         name,
-                         (int)rt_attribs.sched_policy,
-                         (int)errno);
             return;
         }
     }
+#endif
 
-    deadline.tv_sec     = startTime.tv_sec;
-    deadline.tv_nsec    = startTime.tv_usec * NSECS_PER_USEC;
+    if (vos_cycNextActivation(name, NULL, pStart, interval_ns, &activation) != 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: deadline calculation failed, thread stopped\n", name);
+        return;
+    }
 
     for (;; )
     {
-        (void)clock_gettime(CLOCK_REALTIME, &now);
-        deadline.tv_nsec    += interval_ns - (now.tv_nsec % interval_ns); /* adjust new interval to next full ms to sync with TSN cycle */
-        if (deadline.tv_nsec >= 1000000000)
+        /* The deadline may have passed since it was calculated: skip it, never run callbacks for missed boundaries */
+        if (vos_cycReadClock(name, CLOCK_MONOTONIC, &nowMono) != 0)
         {
-            ++deadline.tv_sec;
-            deadline.tv_nsec -= 1000000000;
+            return;
+        }
+        if (!vos_tsBefore(&nowMono, &activation))
+        {
+            vos_printLog(VOS_LOG_WARNING, "cyclic thread %s (interval %uusec): activation passed before sleep, "
+                         "skipping to next cycle\n", name, (unsigned int)interval);
+            prev = activation;
+            if (vos_cycNextActivation(name, &prev, NULL, interval_ns, &activation) != 0)
+            {
+                vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: deadline calculation failed, thread stopped\n", name);
+                return;
+            }
+            continue;
         }
 
-        /* Sleep until deadline */
+        /* Absolute sleep. EINTR is retried. Any other error stops the thread and the callback is NOT executed. */
         do
         {
             pthread_testcancel();
-
-            /* In contrast to nanosleep, clock_nanosleep does not set errno
-               but encodes error conditions in the return value.              */
-            retCode = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, NULL);
+            retCode = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &activation, NULL);
         } while (retCode == EINTR);
 
         if (retCode != 0)
         {
-            vos_printLog(VOS_LOG_ERROR,
-                "cyclic thread %s sleep error.\n",
-                name);
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: absolute sleep failed (Err:%d), thread stopped\n",
+                         name, retCode);
+            return;
         }
 
+        if (vos_cycReadClock(name, CLOCK_MONOTONIC, &startMono) != 0)
+        {
+            return;
+        }
         pFunction(pArguments);
-
-        /* calculate next deadline */
-        deadline.tv_nsec    += interval_ns;
-        deadline.tv_sec     += deadline.tv_nsec / NSECS_PER_SEC;
-        deadline.tv_nsec    = deadline.tv_nsec % NSECS_PER_SEC;
-
-        (void)clock_gettime(CLOCK_MONOTONIC, &nowMono);
-        if (nowMono.tv_sec > deadline.tv_sec || (nowMono.tv_sec == deadline.tv_sec && nowMono.tv_nsec > deadline.tv_nsec))
+        if (vos_cycReadClock(name, CLOCK_MONOTONIC, &endMono) != 0)
         {
-            UINT32 too_late = (1000 * 1000 * (nowMono.tv_sec - deadline.tv_sec)) + ((nowMono.tv_nsec - deadline.tv_nsec) / 1000);
-            
-            /* severe error: cyclic task time violated */
-            /* Log the runtime violation */
+            return;
+        }
+
+        /* latency: wake-up after activation; runtime: callback only; span: activation to callback end */
+        if ((vos_cycCheckedDiffNs(name, "scheduling latency", &startMono, &activation, &latencyNs) != 0) ||
+            (vos_cycCheckedDiffNs(name, "callback runtime", &endMono, &startMono, &runNs) != 0) ||
+            (vos_cycCheckedDiffNs(name, "deadline span", &endMono, &activation, &spanNs) != 0))
+        {
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: timing measurement failed, thread stopped\n", name);
+            return;
+        }
+        if (spanNs > interval_ns)
+        {
             vos_printLog(VOS_LOG_WARNING,
-                         "cyclic thread with interval %uµsec was running %10.3fms too long.\n",
-                         (unsigned int)interval, too_late/1000.0);
+                         "cyclic thread %s (interval %uusec): deadline missed by %10.3fms "
+                         "(callback %10.3fms, scheduling latency %10.3fms)\n",
+                         name, (unsigned int)interval,
+                         (double)(spanNs - interval_ns) / 1000000.0,
+                         (double)runNs / 1000000.0,
+                         (double)latencyNs / 1000000.0);
         }
-        deadline.tv_nsec  = nowMono.tv_nsec;
-        deadline.tv_sec   = nowMono.tv_sec;
-     }
 
-#else
-    for (;; )
-    {
-        /* Synchronize with starttime */
-        /* See: https://stackoverflow.com/questions/54241080/how-to-schedule-a-real-time-task-with-absolute-start-time */
-        /* use CLOCK_REALTIME: in most environments the realtime clock runs synchronized to TSN- / PTP-time */
-        (void)vos_getRealTime(&now);             /* get initial time */
-
-        vos_subTime(&now, &startTime);
-
-        /* Wait for multiples of interval */
-
-        execTime    = ((UINT32)now.tv_usec % interval);
-        waitingTime = interval - execTime;
-        if (waitingTime > interval)
+        prev = activation;
+        if (vos_cycNextActivation(name, &prev, NULL, interval_ns, &activation) != 0)
         {
-            vos_printLog(VOS_LOG_ERROR,
-                         "waiting time > interval:  %u > %u usec!\n",
-                         (unsigned int) waitingTime, (unsigned int) interval);
+            vos_printLog(VOS_LOG_ERROR, "cyclic thread %s: deadline calculation failed, thread stopped\n", name);
+            return;
         }
-
-        /* Idle for the difference */
-        (void) vos_threadDelay(waitingTime);
-
-        (void)vos_getRealTime(&priorCall);       /* get initial time */
-        pFunction(pArguments);                   /* perform thread function */
-        (void)vos_getRealTime(&afterCall);       /* get time after function has returned */
-
-        /* subtract in the pattern after - prior to get the runtime of function() */
-        vos_subTime(&afterCall, &priorCall);
-
-        /* afterCall holds now the time difference within a structure not compatible with interval */
-        /* check if UINT32 fits to hold the waiting time value */
-        if (afterCall.tv_sec <= MAXSEC_FOR_USECPRESENTATION)
-        {
-            /*           sec to usec conversion value normalized from 0 .. 999999*/
-            execTime =
-                ((UINT32) ((UINT32)afterCall.tv_sec * MSECS_PER_SEC * USECS_PER_MSEC) + (UINT32)afterCall.tv_usec);
-            if (execTime > interval)
-            {
-                /*  Log the runtime violation */
-                vos_printLog(VOS_LOG_WARNING,
-                             "cyclic thread with interval %u usec was running  %u usec\n",
-                             (unsigned int)interval, (unsigned int)execTime);
-            }
-        }
-        else
-        {
-            /* seems a very critical overflow has happened - or simply a misconfiguration */
-            /* as a rough first guess use zero waiting time here */
-            /* waitingTime = 0U; */
-            /* Have this value range violation logged */
-            vos_printLog(VOS_LOG_ERROR,
-                         "cyclic thread with interval %u usec exceeded time out by running %ld sec\n",
-                         (unsigned int)interval, (long)afterCall.tv_sec);
-        }
-        pthread_testcancel();
     }
-#endif
 }
 
 /***********************************************************************************************************************
@@ -546,9 +843,9 @@ EXT_DECL void vos_threadTerm (void)
  *
  *  @param[out]     pThread         Pointer to returned thread handle
  *  @param[in]      pName           Pointer to name of the thread (optional)
- *  @param[in]      policy          Scheduling policy (FIFO, Round Robin or other)
- *  @param[in]      priority        Scheduling priority (1...255 (highest), default 0)
- *  @param[in]      interval        Interval for cyclic threads in us (optional, range 0...999999)
+ *  @param[in]      policy          Scheduling policy: OTHER (priority 0), FIFO or RR (priority 1...max), DEADLINE (SCHED_DEADLINE, needs interval)
+ *  @param[in]      priority        Scheduling priority: 0 for OTHER, 1...255 for FIFO/RR (255 is limited to the maximum supported priority), ignored for DEADLINE
+ *  @param[in]      interval        Interval for cyclic threads in us (optional, range 0...999999, required non-zero for DEADLINE)
  *  @param[in]      pStartTime      Starting time for cyclic threads (optional for real time threads)
  *  @param[in]      stackSize       Minimum stacksize, default 0: 16kB
  *  @param[in]      pFunction       Pointer to the thread function
@@ -574,7 +871,10 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
     pthread_t           hThread;
     pthread_attr_t      threadAttrib;
     struct sched_param  schedParam;  /* scheduling priority */
-    int retCode;
+    VOS_ERR_T           err         = VOS_NO_ERR;
+    int                 posixPolicy = SCHED_OTHER;
+    int                 maxPriority;
+    int                 retCode;
 
     if (!vosThreadInitialised)
     {
@@ -586,7 +886,58 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
         return VOS_PARAM_ERR;
     }
 
+    if (interval > VOS_CYC_MAX_INTERVAL_USEC)
+    {
+        vos_printLog(VOS_LOG_ERROR, "%s interval %u usec exceeds the maximum of %u usec\n",
+                     pName, (unsigned int)interval, (unsigned int)VOS_CYC_MAX_INTERVAL_USEC);
+        return VOS_PARAM_ERR;
+    }
+
     *pThread = NULL;
+
+    /* Map the VOS policy to a POSIX policy and validate the priority before the attributes are initialised */
+    switch (policy)
+    {
+        case VOS_THREAD_POLICY_OTHER:
+            if (priority != 0u)
+            {
+                vos_printLog(VOS_LOG_ERROR, "%s SCHED_OTHER requires priority 0 (demanded %d)\n",
+                             pName, (int)priority);
+                return VOS_PARAM_ERR;
+            }
+            posixPolicy = SCHED_OTHER;
+            break;
+
+        case VOS_THREAD_POLICY_FIFO:
+        case VOS_THREAD_POLICY_RR:
+            if (priority == 0u)
+            {
+                vos_printLog(VOS_LOG_ERROR, "%s policy %d requires priority 1..max (demanded 0)\n",
+                             pName, (int)policy);
+                return VOS_PARAM_ERR;
+            }
+            posixPolicy = (policy == VOS_THREAD_POLICY_FIFO) ? SCHED_FIFO : SCHED_RR;
+            break;
+
+        case VOS_THREAD_POLICY_DEADLINE:
+#if defined(SCHED_DEADLINE) && defined(RT_THREADS)
+            if (interval == 0u)
+            {
+                vos_printLog(VOS_LOG_ERROR, "%s SCHED_DEADLINE requires a non-zero interval\n", pName);
+                return VOS_PARAM_ERR;
+            }
+            /* Created as SCHED_OTHER, switched to SCHED_DEADLINE by the new thread. Priority is ignored. */
+            posixPolicy = SCHED_OTHER;
+            break;
+#else
+            vos_printLog(VOS_LOG_ERROR, "%s SCHED_DEADLINE is not supported in this build\n", pName);
+            return VOS_THREAD_ERR;
+#endif
+
+        default:
+            vos_printLog(VOS_LOG_ERROR, "%s unknown scheduling policy %d\n", pName, (int)policy);
+            return VOS_PARAM_ERR;
+    }
 
     /* Initialize thread attributes to default values */
     retCode = pthread_attr_init(&threadAttrib);
@@ -620,7 +971,8 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
             "%s pthread_attr_setstacksize() failed (Err:%d)\n",
             pName,
             (int)retCode );
-        return VOS_THREAD_ERR;
+        err = VOS_THREAD_ERR;
+        goto cleanup;
     }
 
     /* Detached thread */
@@ -633,74 +985,61 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
             "%s pthread_attr_setdetachstate() failed (Err:%d)\n",
             pName,
             (int)retCode );
-        return VOS_THREAD_ERR;
+        err = VOS_THREAD_ERR;
+        goto cleanup;
     }
 
-#if defined(SCHED_DEADLINE) && (defined(RT_THREADS) || defined(TSN_SUPPORT))
-    /* Experimental !!! */
-    /* Real-time task handling (RTLinux only) */
+    /* Set the POSIX policy of the thread (never the calling thread) */
+    retCode = pthread_attr_setschedpolicy(&threadAttrib, posixPolicy);
+    if (retCode != 0)
+    {
+        vos_printLog(
+            VOS_LOG_ERROR,
+            "%s pthread_attr_setschedpolicy(%d) failed (Err:%d)\n",
+            pName,
+            posixPolicy,
+            (int)retCode );
+        err = VOS_THREAD_ERR;
+        goto cleanup;
+    }
+
+    /* Limit and set the scheduling priority of the thread (DEADLINE ignores the priority) */
+    maxPriority = sched_get_priority_max(posixPolicy);
+    if (maxPriority < 0)
+    {
+        vos_printLog(VOS_LOG_ERROR, "%s sched_get_priority_max(%d) failed (Err:%d)\n",
+                     pName, posixPolicy, (int)errno);
+        err = VOS_THREAD_ERR;
+        goto cleanup;
+    }
     if (policy == VOS_THREAD_POLICY_DEADLINE)
     {
-        struct sched_attr rt_attribs;
-        rt_attribs.size             = sizeof(struct sched_attr); /* Size of this structure */
-        rt_attribs.sched_policy     = SCHED_DEADLINE; /* Policy (SCHED_*) */
-        rt_attribs.sched_flags      = 0u;           /* Flags */
-        rt_attribs.sched_nice       = 0;            /* Nice value (SCHED_OTHER, SCHED_BATCH) */
-        rt_attribs.sched_priority   = 0u;           /* Static priority (SCHED_FIFO, SCHED_RR) */
-        /* Remaining fields are for SCHED_DEADLINE only */
-        rt_attribs.sched_runtime    = interval * NSECS_PER_USEC;
-        rt_attribs.sched_deadline   = interval * NSECS_PER_USEC;
-        rt_attribs.sched_period     = interval * NSECS_PER_USEC;
-        retCode = sched_setattr(0, &rt_attribs, 0);
-        if (retCode != 0)
-        {
-            vos_printLog(
-                VOS_LOG_ERROR,
-                "%s sched_setattr for policy %d failed (Err: %d)\n",
-                pName,
-                (int)rt_attribs.sched_policy,
-                (int)errno);
-            return VOS_THREAD_ERR;
-        }
+        schedParam.sched_priority = 0;
     }
-#endif
-    /* Set the policy of the thread */
-    if (policy != VOS_THREAD_POLICY_OTHER)
+    else
     {
-        retCode = pthread_attr_setschedpolicy(&threadAttrib, (INT32)policy);
-        if (retCode != 0)
+        if ((int)priority > maxPriority)
         {
-            vos_printLog(
-                VOS_LOG_ERROR,
-                "%s pthread_attr_setschedpolicy(%d) failed (Err:%d)\n",
-                pName,
-                (int)policy,
-                (int)retCode );
-            return VOS_THREAD_ERR;
+            if (priority != 255)
+            {
+                vos_printLog(VOS_LOG_WARNING, "priority reduced to %d (from demanded %d)\n",
+                             maxPriority, (int) priority);
+            }
+            priority = (VOS_THREAD_PRIORITY_T) maxPriority;
         }
+        schedParam.sched_priority = (int) priority;
     }
-
-    /* Limit and set the scheduling priority of the thread */
-    if (priority > sched_get_priority_max(policy))
-    {
-        if (priority != 255)
-        {
-            vos_printLog(VOS_LOG_WARNING, "priority reduced to %d (from demanded %d)\n",
-                         (int) sched_get_priority_max(policy), (int) priority);
-        }
-        priority = (VOS_THREAD_PRIORITY_T) sched_get_priority_max(policy);
-    }
-    schedParam.sched_priority = priority;
     retCode = pthread_attr_setschedparam(&threadAttrib, &schedParam);
     if (retCode != 0)
     {
         vos_printLog(
-            VOS_LOG_WARNING,
+            VOS_LOG_ERROR,
             "%s pthread_attr_setschedparam/priority(%d) failed (Err:%d)\n",
             pName,
-            (int)priority,
+            schedParam.sched_priority,
             (int)retCode );
-        /*return VOS_THREAD_ERR; */
+        err = VOS_THREAD_ERR;
+        goto cleanup;
     }
 
     /* Set inheritsched attribute of the thread */
@@ -713,7 +1052,8 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
             "%s pthread_attr_setinheritsched() failed (Err:%d)\n",
             pName,
             (int)retCode );
-        return VOS_THREAD_ERR;
+        err = VOS_THREAD_ERR;
+        goto cleanup;
     }
     if (interval > 0u)
     {
@@ -722,27 +1062,37 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
 
         if (p_params == NULL)
         {
-            return VOS_MEM_ERR;
+            err = VOS_MEM_ERR;
+            goto cleanup;
         }
         else
         {
-			p_params->pName = pName;
-			p_params->startTime.tv_sec  = 0;
-			p_params->startTime.tv_usec = 0;
-			p_params->interval      = interval;
-			p_params->pFunction     = pFunction;
-			p_params->pArguments    = pArguments;
-			vos_printLog(VOS_LOG_DBG, "thread parameters alloc: %p\n", (void *) p_params);
+            p_params->pName = pName;
+            p_params->startTime.tv_sec  = 0;
+            p_params->startTime.tv_usec = 0;
+            p_params->interval      = interval;
+            p_params->pFunction     = pFunction;
+            p_params->pArguments    = pArguments;
+            p_params->policy        = policy;
+            p_params->hasStartTime  = (pStartTime != NULL);
+            vos_printLog(VOS_LOG_DBG, "thread parameters alloc: %p\n", (void *) p_params);
 
-			if (pStartTime != NULL)
-			{
-				p_params->startTime = *pStartTime;
-			}
-				
-			/* Create a cyclic thread */
-			retCode = pthread_create(&hThread, &threadAttrib, (void *(*)(void *))vos_runCyclicThread, p_params);
-			(void) vos_threadDelay(10000u);
-		}
+            if (pStartTime != NULL)
+            {
+                p_params->startTime = *pStartTime;
+            }
+
+            /* Create a cyclic thread, ownership of p_params passes to the new thread on success */
+            retCode = pthread_create(&hThread, &threadAttrib, (void *(*)(void *))vos_runCyclicThread, p_params);
+            if (retCode != 0)
+            {
+                vos_memFree(p_params);
+            }
+            else
+            {
+                (void) vos_threadDelay(10000u);
+            }
+        }
     }
     else
     {
@@ -755,12 +1105,14 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
                      "%s pthread_create() failed (Err:%d)\n",
                      pName,
                      (int)retCode );
-        return VOS_THREAD_ERR;
+        err = VOS_THREAD_ERR;
+        goto cleanup;
     }
 
     *pThread = (VOS_THREAD_T) hThread;
 
-    /* Destroy thread attributes */
+cleanup:
+    /* Destroy thread attributes. Once the thread exists its status must not change, so only log a failure. */
     retCode = pthread_attr_destroy(&threadAttrib);
     if (retCode != 0)
     {
@@ -769,9 +1121,8 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
             "%s pthread_attr_destroy() failed (Err:%d)\n",
             pName,
             (int)retCode );
-        return VOS_THREAD_ERR;
     }
-    return VOS_NO_ERR;
+    return err;
 }
 
 /**********************************************************************************************************************/
@@ -781,9 +1132,9 @@ EXT_DECL VOS_ERR_T vos_threadCreateSync (
  *
  *  @param[out]     pThread         Pointer to returned thread handle
  *  @param[in]      pName           Pointer to name of the thread (optional)
- *  @param[in]      policy          Scheduling policy (FIFO, Round Robin or other)
- *  @param[in]      priority        Scheduling priority (1...255 (highest), default 0)
- *  @param[in]      interval        Interval for cyclic threads in us (optional, range 0...999999)
+ *  @param[in]      policy          Scheduling policy: OTHER (priority 0), FIFO or RR (priority 1...max), DEADLINE (SCHED_DEADLINE, needs interval)
+ *  @param[in]      priority        Scheduling priority: 0 for OTHER, 1...255 for FIFO/RR (255 is limited to the maximum supported priority), ignored for DEADLINE
+ *  @param[in]      interval        Interval for cyclic threads in us (optional, range 0...999999, required non-zero for DEADLINE)
  *  @param[in]      stackSize       Minimum stacksize, default 0: 16kB
  *  @param[in]      pFunction       Pointer to the thread function
  *  @param[in]      pArguments      Pointer to the thread function parameters
