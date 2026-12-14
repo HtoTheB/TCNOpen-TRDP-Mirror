@@ -14,7 +14,7 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  *
- * $Id: vtest.c 2514 2026-12-10 12:39:09Z b-scherer $
+ * $Id: vtest.c 2517 2026-12-14 14:46:59Z b-scherer $
  *
  *      BS 2026-12-10: Ticket #488 Added test for POSIX cyclic thread scheduling and time handling
  *      BS 2026-12-08: Ticket #486 Added test for monotonic clock and vos_getRealTime
@@ -3222,7 +3222,7 @@ int main(int argc, char *argv[])
                usage(argv[0]);
                return 1;
            }
-           ipCfg.srcIP = ipCfg.mcIP = (ip[3] << 24) | (ip[2] << 16) | (ip[1] << 8) | ip[0];
+           ipCfg.srcIP = (ip[3] << 24) | (ip[2] << 16) | (ip[1] << 8) | ip[0];
            break;
        }
        case 't':

@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2516 2026-12-10 13:31:28Z b-scherer $
+#// $Id: Makefile 2517 2026-12-14 14:46:59Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -267,7 +267,10 @@ example:	$(OUTDIR)/echoCallback$(EXEEXT) $(OUTDIR)/receivePolling$(EXEEXT) $(OUT
 
 tsn:		$(OUTDIR)/sendTSN$(EXEEXT) $(OUTDIR)/receiveTSN$(EXEEXT)
 
-test:		outdir $(OUTDIR)/getStats$(EXEEXT) $(OUTDIR)/vostest$(EXEEXT) $(OUTDIR)/MCreceiver$(EXEEXT) $(OUTDIR)/test_mdSingle$(EXEEXT) $(OUTDIR)/inaugTest$(EXEEXT) $(OUTDIR)/localtest$(EXEEXT) $(OUTDIR)/pdPull$(EXEEXT) $(OUTDIR)/localtest2$(EXEEXT) $(OUTDIR)/localtest3$(EXEEXT) $(OUTDIR)/localtest4$(EXEEXT) $(OUTDIR)/pdMcRouting$(EXEEXT) $(OUTDIR)/mdDataLength$(EXEEXT)
+test:		outdir $(OUTDIR)/getStats$(EXEEXT) $(OUTDIR)/vostest$(EXEEXT) $(OUTDIR)/MCreceiver$(EXEEXT) $(OUTDIR)/test_mdSingle$(EXEEXT) \
+			$(OUTDIR)/inaugTest$(EXEEXT) $(OUTDIR)/localtest$(EXEEXT) $(OUTDIR)/pdPull$(EXEEXT) $(OUTDIR)/localtest2$(EXEEXT) \
+			$(OUTDIR)/localtest3$(EXEEXT) $(OUTDIR)/localtest4$(EXEEXT) $(OUTDIR)/pdMcRouting$(EXEEXT) $(OUTDIR)/mdDataLength$(EXEEXT) \
+			$(OUTDIR)/tau-dnr-test$(EXEEXT)
 
 pdtest:		outdir $(OUTDIR)/trdp-pd-test$(EXEEXT) $(OUTDIR)/pd_responder$(EXEEXT) $(OUTDIR)/testSub$(EXEEXT)
 
@@ -442,6 +445,14 @@ $(OUTDIR)/inaugTest$(EXEEXT):   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building republish test $(@F)'
 			$(CC) test/diverse/inaugTest.c \
 			    -ltrdp \
+			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
+			    -o $@
+			@$(STRIP) $@
+
+$(OUTDIR)/tau-dnr-test$(EXEEXT): $(OUTDIR)/libtrdp.a test/diverse/test_tau_dnr.c $(OUTDIR)/libtrdpap.a
+			@$(ECHO) ' ### Building TAU DNR test application $(@F)'
+			$(CC) test/diverse/test_tau_dnr.c \
+			    -ltrdpap \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
 			@$(STRIP) $@

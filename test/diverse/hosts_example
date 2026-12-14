@@ -4,9 +4,10 @@
 #
 #############################
 
-10.64.8.3   berndsmac
-10.64.10.24 raspi24
-10.64.10.22 itsbox
-10.64.0.2   helena.newtec.zz
+10.0.0.11   devECSC.anyVeh.lCst.lClTrn.lTrn
+10.0.0.14   MCG.anyVeh.lCst.lClTrn.lTrn
+10.0.0.101  CCU1.veh01.lCst.lClTrn.lTrn
+10.0.0.102  CCU1.veh02.lCst.lClTrn.lTrn
 
-
+239.194.0.1 grpCCU.aVeh.lCst.aClTrn.lTrn
+239.194.0.2 grpHMI.aVeh.lCst.aClTrn.lTrn

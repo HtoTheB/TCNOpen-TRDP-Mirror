@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: tau_dnr.c 2472 2025-04-03 11:03:03Z ahweiss $
+ * $Id: tau_dnr.c 2517 2026-12-14 14:46:59Z b-scherer $
  *
+ *      BS 2026-12-14: Ticket #491 Fix DNS hostname validation and encoding in tau_dnr
  *     AHW 2024-06-26: Ticket #261 MD reply/add listener does not use send parameters
  *     AHW 2024-05-31: Ticket #456 Example crashes with memory fault
  *     AHW 2023-01-11: Lint warnigs and Ticket #409 In updateTCNDNSentry(), the parameter noDesc of vos_select() is uninitialized if tlc_getInterval() fails
@@ -209,32 +210,113 @@ static CHAR8 *readName (UINT8 *pReader, UINT8 *pBuffer, UINT32 *pCount, CHAR8 *p
 }
 
 /**********************************************************************************************************************/
-/** Function to convert www.newtec.de to 3www6newtec2de0
- *
- *  @param[in]      pDns            Pointer to destination position
- *  @param[in]      pHost           Pointer to source string
- *
- *  @retval         none
- */
-static void changetoDnsNameFormat (UINT8 *pDns, CHAR8 *pHost)
+static BOOL8 isValidDnsName (const CHAR8 *pHost)
 {
-    UINT8 lock = 0, i;
+    UINT32 length = 0u;
+    UINT32 labelStart = 0u;
+    UINT32 i;
 
-    vos_strncat(pHost, TRDP_MAX_URI_HOST_LEN, ".");
-
-    for (i = 0; i < (UINT8)strlen((char *)pHost); i++)
+    if (pHost == NULL)
     {
-        if (pHost[i] == '.')
+        return FALSE;
+    }
+
+    while ((length < TRDP_MAX_URI_HOST_LEN) && (pHost[length] != '\0'))
+    {
+        length++;
+    }
+    if ((length == 0u) || (length >= TRDP_MAX_URI_HOST_LEN))
+    {
+        return FALSE;
+    }
+
+    /* A final dot denotes the root; it is encoded by the terminal zero below. */
+    if (pHost[length - 1u] == '.')
+    {
+        length--;
+    }
+    if (length == 0u)
+    {
+        return FALSE;
+    }
+
+    for (i = 0u; i <= length; i++)
+    {
+        if ((i == length) || (pHost[i] == '.'))
         {
-            *pDns++ = (UINT8) (i - lock);
-            for (; lock < i; lock++)
+            UINT32 labelLength = i - labelStart;
+            if ((labelLength == 0u) || (labelLength > 63u))
             {
-                *pDns++ = (UINT8) pHost[lock];
+                return FALSE;
             }
-            lock++;
+            labelStart = i + 1u;
         }
     }
-    *pDns++ = '\0';
+    return TRUE;
+}
+
+/**********************************************************************************************************************/
+/** Encode a hostname into DNS wire-format labels.
+ *
+ *  @param[in]      pHost           Pointer to hostname
+ *  @param[out]     pDns            Destination buffer
+ *  @param[in]      dnsCapacity     Destination capacity in bytes
+ *  @param[out]     pEncodedSize    Encoded name length
+ *
+ *  @retval         TRDP_NO_ERR     hostname encoded
+ *  @retval         TRDP_PARAM_ERR  invalid hostname or parameter
+ *  @retval         TRDP_MEM_ERR    destination buffer too small
+ */
+static TRDP_ERR_T changetoDnsNameFormat (const CHAR8 *pHost,
+                                         UINT8 *pDns,
+                                         UINT32 dnsCapacity,
+                                         UINT32 *pEncodedSize)
+{
+    UINT32 hostLength = 0u;
+    UINT32 nameLength;
+    UINT32 encodedSize = 0u;
+    UINT32 labelStart = 0u;
+    UINT32 i;
+
+    if ((pDns == NULL) || (pEncodedSize == NULL) || !isValidDnsName(pHost))
+    {
+        return TRDP_PARAM_ERR;
+    }
+
+    while (pHost[hostLength] != '\0')
+    {
+        hostLength++;
+    }
+    nameLength = hostLength;
+    if (pHost[nameLength - 1u] == '.')
+    {
+        nameLength--;
+    }
+
+    for (i = 0u; i <= nameLength; i++)
+    {
+        if ((i == nameLength) || (pHost[i] == '.'))
+        {
+            UINT32 labelLength = i - labelStart;
+
+            if ((encodedSize + 1u + labelLength) > dnsCapacity)
+            {
+                return TRDP_MEM_ERR;
+            }
+            pDns[encodedSize++] = (UINT8) labelLength;
+            memcpy(&pDns[encodedSize], &pHost[labelStart], labelLength);
+            encodedSize += labelLength;
+            labelStart = i + 1u;
+        }
+    }
+
+    if (encodedSize >= dnsCapacity)
+    {
+        return TRDP_MEM_ERR;
+    }
+    pDns[encodedSize++] = '\0';
+    *pEncodedSize = encodedSize;
+    return TRDP_NO_ERR;
 }
 
 static int compareURI ( const void *arg1, const void *arg2 )
@@ -371,14 +453,14 @@ static TRDP_ERR_T createSendQuery (
     UINT16          id,
     UINT32          *pSize)
 {
-    CHAR8               strBuf[TRDP_MAX_URI_HOST_LEN];      /* conversion enlarges this buffer */
     UINT8               packetBuffer[TAU_MAX_DNS_BUFFER_SIZE + 1u];
     UINT8               *pBuf;
     TAU_DNS_HEADER_T    *pHeader = (TAU_DNS_HEADER_T *) packetBuffer;
     UINT32              size;
+    UINT32              encodedSize;
     TRDP_ERR_T          err;
 
-    if ((pUri == NULL) || (strlen(pUri) == 0u) || (pSize == NULL))
+    if ((pSize == NULL) || !isValidDnsName(pUri))
     {
         vos_printLogStr(VOS_LOG_ERROR, "createSendQuery has no search string\n");
         return TRDP_PARAM_ERR;
@@ -393,18 +475,22 @@ static TRDP_ERR_T createSendQuery (
 
     pBuf = (UINT8 *) (pHeader + 1);
 
-    vos_strncpy((char *)strBuf, pUri, TRDP_MAX_URI_HOST_LEN-1);
-    changetoDnsNameFormat(pBuf, strBuf);
+    err = changetoDnsNameFormat(pUri, pBuf,
+                                (UINT32) (sizeof(packetBuffer) - sizeof(*pHeader) - 4u),
+                                &encodedSize);
+    if (err != TRDP_NO_ERR)
+    {
+        return err;
+    }
 
-    *pSize = (UINT32) strlen((char *)strBuf) + 1u;
+    *pSize = encodedSize + 4u;
 
-    pBuf    += *pSize;
+    pBuf    += encodedSize;
     *pBuf++ = 0u;                /* Query type 'A'   */
     *pBuf++ = 1u;
     *pBuf++ = 0u;                /* Query class ?   */
     *pBuf++ = 1u;
     size    = (UINT32) (pBuf - packetBuffer);
-    *pSize  += 4u;               /* add query type and class size! */
 
     /* send the query */
     err = (TRDP_ERR_T) vos_sockSendUDP(sock, packetBuffer, &size, pDNR->dnsIpAddr, pDNR->dnsPort);
@@ -671,7 +757,8 @@ static void updateDNSentry (
                 }
 
                 /* Position found, store everything */
-                vos_strncpy(pDNR->cache[cacheEntry].uri, pUri, TRDP_MAX_URI_HOST_LEN-1);
+                vos_strncpy(pDNR->cache[cacheEntry].uri, pUri, TRDP_MAX_URI_HOST_LEN-1u);
+                pDNR->cache[cacheEntry].uri[TRDP_MAX_URI_HOST_LEN - 1u] = '\0';
                 pDNR->cache[cacheEntry].ipAddr          = ip_addr;
                 pDNR->cache[cacheEntry].etbTopoCnt      = appHandle->etbTopoCnt;
                 pDNR->cache[cacheEntry].opTrnTopoCnt    = appHandle->opTrnTopoCnt;
@@ -772,7 +859,8 @@ static void addEntry (
     }
 
     /* Position found, store everything */
-    vos_strncpy(pDNR->cache[cacheEntry].uri, pURI, TRDP_MAX_URI_HOST_LEN-1);
+    vos_strncpy(pDNR->cache[cacheEntry].uri, pURI, TRDP_MAX_URI_HOST_LEN-1u);
+    pDNR->cache[cacheEntry].uri[TRDP_MAX_URI_HOST_LEN - 1u] = '\0';
     pDNR->cache[cacheEntry].ipAddr          = 0u;
     pDNR->cache[cacheEntry].etbTopoCnt      = appHandle->etbTopoCnt;
     pDNR->cache[cacheEntry].opTrnTopoCnt    = appHandle->opTrnTopoCnt;
@@ -1260,6 +1348,12 @@ EXT_DECL TRDP_ERR_T tau_uri2Addr (
     {
         *pAddr = tau_getOwnAddr(appHandle);
         return TRDP_NO_ERR;
+    }
+
+    if (!isValidDnsName(pUri))
+    {
+        *pAddr = VOS_INADDR_ANY;
+        return TRDP_PARAM_ERR;
     }
 
     pDNR = (TAU_DNR_DATA_T *) appHandle->pUser;
