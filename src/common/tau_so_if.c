@@ -7,19 +7,18 @@
  * @details         Because of the asynchronous behavior of the TTI subsystem, the source functions (add/upd/del)
  *                  will return TRDP_NODATA_ERR if called with the the no-wait option.
  *
- *
- *
  * @note            Project: TCNOpen TRDP prototype stack
  *
  * @author          B. Loehr (initial version)
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: tau_so_if.c 2422 2023-10-23 15:57:53Z ahweiss $
+* $Id: tau_so_if.c 2518 2026-12-14 15:06:13Z b-scherer $
 *
+*      BS 2026-12-14: Ticket #490 Fix outdated tlm_request() calls
 *      SB 2019-10-15: Added option for filtering requested services.
 *      SB 2019-10-02: Fixed bug with reply callback triggered after timeout with now invalid context.
 *      SB 2019-09-17: Fixed bug, with semaphores not valid during callback (including MR retries triggering cb).
@@ -297,14 +296,14 @@ static TRDP_ERR_T requestServices (
             err = tlm_request(appHandle, pContext, soMDCallback, &sessionId,
                               SRM_SERVICE_ADD_REQ_COMID, 0u,
                               0u, 0u, tau_ipFromURI(appHandle, SRM_SERVICE_ADD_REQ_URI), TRDP_FLAGS_CALLBACK, 1,
-                              SRM_SERVICE_ADD_REQ_TO, NULL, (UINT8 *)context.pServiceEntry, dataSize, NULL, NULL);
+                              SRM_SERVICE_ADD_REQ_TO, 0u, (UINT8 *)context.pServiceEntry, dataSize, NULL, NULL);
             break;
         case SRM_DEL:
             /* request the deletion */
             err = tlm_request(appHandle, pContext, soMDCallback, &sessionId,
                               SRM_SERVICE_DEL_REQ_COMID, 0u,
                               0u, 0u, tau_ipFromURI(appHandle, SRM_SERVICE_DEL_REQ_URI), TRDP_FLAGS_CALLBACK, 1,
-                              SRM_SERVICE_DEL_REQ_TO, NULL, (UINT8 *)context.pServiceEntry, dataSize, NULL, NULL);
+                              SRM_SERVICE_DEL_REQ_TO, 0u, (UINT8 *)context.pServiceEntry, dataSize, NULL, NULL);
             break;
         default:
             err = TRDP_PARAM_ERR;
@@ -490,7 +489,7 @@ EXT_DECL TRDP_ERR_T tau_getServicesList (
     err = tlm_request(appHandle, &context, soMDCallback, &sessionId,
                       SRM_SERVICE_READ_REQ_COMID, 0u,
                       0u, 0u, serviceIp, TRDP_FLAGS_CALLBACK, 1,
-                      SRM_SERVICE_READ_REQ_TO, NULL, (UINT8*) pFilterEntry, dataSize, NULL, NULL);
+                      SRM_SERVICE_READ_REQ_TO, 0u, (UINT8*) pFilterEntry, dataSize, NULL, NULL);
 
     if (err == TRDP_NO_ERR)
     {
