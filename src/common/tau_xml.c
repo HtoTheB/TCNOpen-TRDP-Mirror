@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: tau_xml.c 2493 2026-11-27 13:56:09Z b-scherer $
+ * $Id: tau_xml.c 2519 2026-12-14 16:08:48Z b-scherer $
  *
+ *      BS 2026-12-14: Ticket #492 Fix NULL pointer handling in XML device configuration
  *      BS 2026-11-24: Ticket #485 Added missing "memory free" for SDTv4 parameters
  *      BS 2026-10-30: Ticket #474 Fixed regression of 'LABEL' data type implementation
  *     AHW 2025-04-08: Ticket #474 Error in the implementation of 'LABEL' data type
@@ -2032,6 +2033,7 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
     CHAR8   attribute[MAX_TOK_LEN];
     CHAR8   value[MAX_TOK_LEN];
     UINT32  valueInt;
+    TRDP_ERR_T result = TRDP_NO_ERR;
 
     trdp_XMLRewind(pDocHnd->pXmlDocument);
 
@@ -2054,7 +2056,10 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
                 {
                     if (vos_strnicmp(attribute, "memory-size", MAX_TOK_LEN) == 0)
                     {
-                        pMemConfig->size = (UINT32) valueInt;
+                        if (pMemConfig != NULL)
+                        {
+                            pMemConfig->size = (UINT32) valueInt;
+                        }
                     }
                 }
                 trdp_XMLEnter(pDocHnd->pXmlDocument);
@@ -2083,7 +2088,7 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
                                     {
                                         ;
                                     }
-                                    if (i < 15)
+                                    if ((pMemConfig != NULL) && (i < 15))
                                     {
                                         pMemConfig->prealloc[i] = preAlloc;
                                     }
@@ -2159,34 +2164,53 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
 
                 count = (UINT32) trdp_XMLCountStartTag(pDocHnd->pXmlDocument, "bus-interface");
 
-                *ppIfConfig = (TRDP_IF_CONFIG_T *)vos_memAlloc(count * sizeof(TRDP_IF_CONFIG_T));
-
-                if (*ppIfConfig != NULL)
+                if (pNumIfConfig != NULL)
                 {
-                    UINT32 i;
                     *pNumIfConfig = count;
+                }
 
-                    /* Read the interface params */
-                    for (i = 0u; i < count && trdp_XMLSeekStartTag(pDocHnd->pXmlDocument, "bus-interface") == 0; i++)
+                if ((ppIfConfig != NULL) && (count > 0u))
+                {
+                    if (count > ((UINT32)~0u / (UINT32)sizeof(TRDP_IF_CONFIG_T)))
                     {
-                        while (trdp_XMLGetAttribute(pDocHnd->pXmlDocument, attribute, &valueInt,
-                                                    value) == TOK_ATTRIBUTE)
+                        result = TRDP_MEM_ERR;
+                    }
+                    else
+                    {
+                        *ppIfConfig = (TRDP_IF_CONFIG_T *)vos_memAlloc(
+                            (UINT32)(count * sizeof(TRDP_IF_CONFIG_T)));
+
+                        if (*ppIfConfig == NULL)
                         {
-                            if (vos_strnicmp(attribute, "network-id", MAX_TOK_LEN) == 0)
+                            result = TRDP_MEM_ERR;
+                        }
+                        else
+                        {
+                            UINT32 i;
+
+                            /* Read the interface params */
+                            for (i = 0u; i < count && trdp_XMLSeekStartTag(pDocHnd->pXmlDocument, "bus-interface") == 0; i++)
                             {
-                                (*ppIfConfig)[i].networkId = (UINT8) valueInt;
-                            }
-                            else if (vos_strnicmp(attribute, "name", MAX_TOK_LEN) == 0)
-                            {
-                                vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN - 1);
-                            }
-                            else if (vos_strnicmp(attribute, "host-ip", MAX_TOK_LEN) == 0)
-                            {
-                                (*ppIfConfig)[i].hostIp = vos_dottedIP(value);
-                            }
-                            else if (vos_strnicmp(attribute, "leader-ip", MAX_TOK_LEN) == 0)
-                            {
-                                (*ppIfConfig)[i].leaderIp = vos_dottedIP(value);
+                                while (trdp_XMLGetAttribute(pDocHnd->pXmlDocument, attribute, &valueInt,
+                                                            value) == TOK_ATTRIBUTE)
+                                {
+                                    if (vos_strnicmp(attribute, "network-id", MAX_TOK_LEN) == 0)
+                                    {
+                                        (*ppIfConfig)[i].networkId = (UINT8) valueInt;
+                                    }
+                                    else if (vos_strnicmp(attribute, "name", MAX_TOK_LEN) == 0)
+                                    {
+                                        vos_strncpy((*ppIfConfig)[i].ifName, value, TRDP_MAX_LABEL_LEN - 1);
+                                    }
+                                    else if (vos_strnicmp(attribute, "host-ip", MAX_TOK_LEN) == 0)
+                                    {
+                                        (*ppIfConfig)[i].hostIp = vos_dottedIP(value);
+                                    }
+                                    else if (vos_strnicmp(attribute, "leader-ip", MAX_TOK_LEN) == 0)
+                                    {
+                                        (*ppIfConfig)[i].leaderIp = vos_dottedIP(value);
+                                    }
+                                }
                             }
                         }
                     }
@@ -2199,7 +2223,7 @@ EXT_DECL TRDP_ERR_T tau_readXmlDeviceConfig (   /* #261 com parameter list remov
 
     trdp_XMLLeave(pDocHnd->pXmlDocument);
 
-    return TRDP_NO_ERR;
+    return result;
 }
 
 
