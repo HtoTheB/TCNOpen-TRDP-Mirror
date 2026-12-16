@@ -12,7 +12,7 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: test_tau_dnr.c 2517 2026-12-14 14:46:59Z b-scherer $
+ * $Id: test_tau_dnr.c 2521 2026-12-16 17:01:05Z b-scherer $
  *
  *      BS 2026-12-14: Ticket #491 Fix DNS hostname validation and encoding in tau_dnr
  *      BL 2018-11-09: Testing TCN-DNS for LINT findings in tau_dnr.c
@@ -366,6 +366,7 @@ int main(int argc, char *argv[])
     failures += test_tau_resolveUris(appHandle);
     failures += test_tau_resolveSpecial(appHandle);
     
+    tau_deInitDnr(appHandle);
     tlc_closeSession(appHandle);
     tlc_terminate();
     

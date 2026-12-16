@@ -1,5 +1,5 @@
 #//
-#// $Id: Makefile 2517 2026-12-14 14:46:59Z b-scherer $
+#// $Id: Makefile 2521 2026-12-16 17:01:05Z b-scherer $
 #//
 #// DESCRIPTION    trdp Makefile
 #//
@@ -9,6 +9,7 @@
 #// If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #// Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
 #//
+#// BS 2026-12-16: Added GCC dynamic sanitizer target
 #// BS 2026-12-10: Added GCC static analysis target for TRDP production sources
 #// BS 2026-12-10: Added missing build dependencies for some test applications
 #// BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
@@ -65,7 +66,7 @@ STATS_HEADER = test/diverse/printOwnStatistics.h
 
 #set up your specific paths for the lint *.lnt files etc
 #by setting up an environment variable LINT_RULE_DIR like below
-#LINT_RULE_DIR = /home/mkoch/svn_trdp/lint/pclint/9.00i/lnt/
+#LINT_RULE_DIR = /opt/lint/pclint/9.00i/lnt/
 
 #also you may like to point to a spcific path for the lint
 #binary - have the environment variable LINT_BINPATH available
@@ -109,7 +110,10 @@ LINT_OBJECTS = trdp_stats.lob\
 		tlm_if.lob \
 		trdp_stats.lob
 
-ifeq ($(DEBUG), TRUE)
+SANITIZE_OUTDIR = bld/output/$(ARCH)-sanitize
+ifeq ($(SANITIZE),TRUE)
+    OUTDIR = $(SANITIZE_OUTDIR)
+else ifeq ($(DEBUG), TRUE)
     OUTDIR = bld/output/$(ARCH)-dbg
 else
     OUTDIR = bld/output/$(ARCH)-rel
@@ -207,7 +211,18 @@ ifneq ($(or $(BUILD_GOALS),$(if $(MAKECMDGOALS),,default)),)
 endif
 
 CFLAGS += $(TRDP_VERSION_DEFINES)
+SANITIZER_FLAGS = -fsanitize=address,undefined -fno-omit-frame-pointer -g
+ifeq ($(SANITIZE),TRUE)
+    CFLAGS += $(SANITIZER_FLAGS)
+    LDFLAGS += $(SANITIZER_FLAGS)
+endif
 endif # actual build requested
+
+ifeq ($(SANITIZE),TRUE)
+    STRIP_CMD = :
+else
+    STRIP_CMD = $(STRIP) $@
+endif
 
 # Do a full build
 ifeq ($(FULL_BUILD), 1)
@@ -216,7 +231,7 @@ endif
 
 .PHONY: all debug outdir libtrdp libtrdpap example tsn test pdtest mdtest \
 	vtests xml highperf vlan marshall clean unconfig distclean lint loutdir \
-	doc install help analyze
+	doc install help analyze sanitize sanitize-check
 
 all:	$(TARGETS)
 
@@ -262,6 +277,27 @@ analyze:
 	done; \
 	echo "Analyzed: $$count source file(s); missing: $$missing; compilation failures: $$failures"; \
 	test "$$missing" -eq 0 && test "$$failures" -eq 0
+
+sanitize: sanitize-check
+
+ifeq ($(SANITIZE),TRUE)
+sanitize-check:
+	@command -v $(firstword $(CC)) >/dev/null 2>&1 || { \
+		echo "Configured compiler not found: $(CC)" >&2; exit 1; \
+	}
+	@$(MD) $(OUTDIR)
+	@probe="$(OUTDIR)/.sanitize-probe.$$$$"; \
+	trap '$(RM) "$$probe"' 0; \
+	printf 'int main(void) { return 0; }\n' | \
+		$(CC) $(CFLAGS) $(INCLUDES) -x c - $(LDFLAGS) -o "$$probe" || { \
+		echo "Configured compiler/linker does not support ASan/UBSan with this configuration" >&2; \
+		exit 1; \
+	}
+	$(MAKE) SANITIZE=TRUE test vtests xml
+else
+sanitize-check:
+	$(MAKE) SANITIZE=TRUE sanitize-check
+endif
 
 example:	$(OUTDIR)/echoCallback$(EXEEXT) $(OUTDIR)/receivePolling$(EXEEXT) $(OUTDIR)/sendHello$(EXEEXT) $(OUTDIR)/receiveHello$(EXEEXT) $(OUTDIR)/sendData$(EXEEXT) $(OUTDIR)/sourceFiltering$(EXEEXT)
 
@@ -315,7 +351,7 @@ $(OUTDIR)/echoCallback$(EXEEXT):  echoCallback.c  $(OUTDIR)/libtrdp.a
 				$(CFLAGS) $(INCLUDES) -o $@\
 				-ltrdp \
 			    $(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/sourceFiltering$(EXEEXT):  sourceFilter/sourceFiltering.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -323,7 +359,7 @@ $(OUTDIR)/sourceFiltering$(EXEEXT):  sourceFilter/sourceFiltering.c  $(OUTDIR)/l
 			$(CFLAGS) $(INCLUDES) -o $@\
 				-ltrdp \
 				$(LDFLAGS)
-				@$(STRIP) $@
+				@$(STRIP_CMD)
 
 $(OUTDIR)/receivePolling$(EXEEXT):  echoPolling.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -331,7 +367,7 @@ $(OUTDIR)/receivePolling$(EXEEXT):  echoPolling.c  $(OUTDIR)/libtrdp.a
 				$(CFLAGS) $(INCLUDES) -o $@\
 				-ltrdp \
 			    $(LDFLAGS)> /dev/null
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/receiveHello$(EXEEXT): receiveHello.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -339,7 +375,7 @@ $(OUTDIR)/receiveHello$(EXEEXT): receiveHello.c  $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/sendHello$(EXEEXT):   sendHello.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -347,7 +383,7 @@ $(OUTDIR)/sendHello$(EXEEXT):   sendHello.c  $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/receiveTSN$(EXEEXT): receiveTSN.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -355,7 +391,7 @@ $(OUTDIR)/receiveTSN$(EXEEXT): receiveTSN.c  $(OUTDIR)/libtrdp.a
 			-ltrdp \
 			$(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			-o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/sendTSN$(EXEEXT):   sendTSN.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -363,7 +399,7 @@ $(OUTDIR)/sendTSN$(EXEEXT):   sendTSN.c  $(OUTDIR)/libtrdp.a
 			-ltrdp \
 			$(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			-o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/sendData$(EXEEXT):   sendData.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building application $(@F)'
@@ -371,7 +407,7 @@ $(OUTDIR)/sendData$(EXEEXT):   sendData.c  $(OUTDIR)/libtrdp.a
 				-ltrdp \
 				$(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 				-o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/getStats$(EXEEXT):   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building statistics commandline tool $(@F)'
@@ -380,7 +416,7 @@ $(OUTDIR)/getStats$(EXEEXT):   diverse/getStats.c $(STATS_SRC) $(STATS_HEADER) $
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 ###############################################################################
 #
@@ -393,7 +429,7 @@ $(OUTDIR)/mdManager$(EXEEXT): mdManager.c  $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 ###############################################################################
 #
@@ -406,7 +442,7 @@ $(OUTDIR)/trdp-xmlprint-test$(EXEEXT):  trdp-xmlprint-test.c  $(OUTDIR)/libtrdp.
 			$(CFLAGS) $(INCLUDES) -o $@ \
 			-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-xmlpd-test$(EXEEXT):  trdp-xmlpd-test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building application $(@F)'
@@ -414,7 +450,7 @@ $(OUTDIR)/trdp-xmlpd-test$(EXEEXT):  trdp-xmlpd-test.c  $(OUTDIR)/libtrdp.a $(ad
 			$(CFLAGS) $(INCLUDES) -o $@\
 			-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-xmlpd-test-fast$(EXEEXT):  trdp-xmlpd-test-fast.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building application $(@F)'
@@ -422,7 +458,7 @@ $(OUTDIR)/trdp-xmlpd-test-fast$(EXEEXT):  trdp-xmlpd-test-fast.c  $(OUTDIR)/libt
 			$(CFLAGS) $(INCLUDES) -o $@\
 			-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/mdTest4$(EXEEXT): mdTest4.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building UDPMDCom test application $(@F)'
@@ -430,7 +466,7 @@ $(OUTDIR)/mdTest4$(EXEEXT): mdTest4.c  $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/test_mdSingle$(EXEEXT): test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD single test application $(@F)'
@@ -439,7 +475,7 @@ $(OUTDIR)/test_mdSingle$(EXEEXT): test_mdSingle.c $(STATS_SRC) $(STATS_HEADER) $
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/inaugTest$(EXEEXT):   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building republish test $(@F)'
@@ -447,7 +483,7 @@ $(OUTDIR)/inaugTest$(EXEEXT):   diverse/inaugTest.c  $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/tau-dnr-test$(EXEEXT): $(OUTDIR)/libtrdp.a test/diverse/test_tau_dnr.c $(OUTDIR)/libtrdpap.a
 			@$(ECHO) ' ### Building TAU DNR test application $(@F)'
@@ -455,7 +491,7 @@ $(OUTDIR)/tau-dnr-test$(EXEEXT): $(OUTDIR)/libtrdp.a test/diverse/test_tau_dnr.c
 			    -ltrdpap \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-pd-test$(EXEEXT): test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test application $(@F)'
@@ -464,7 +500,7 @@ $(OUTDIR)/trdp-pd-test$(EXEEXT): test/pdpatterns/trdp-pd-test.c $(STATS_SRC) $(S
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-pd-test-fast$(EXEEXT): test/pdpatterns/trdp-pd-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test fast application $(@F)'
@@ -473,7 +509,7 @@ $(OUTDIR)/trdp-pd-test-fast$(EXEEXT): test/pdpatterns/trdp-pd-test-fast.c $(STAT
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-pd-test-vlan$(EXEEXT): test/pdpatterns/trdp-pd-test-vlan.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building PD test vlan application $(@F)'
@@ -482,7 +518,7 @@ $(OUTDIR)/trdp-pd-test-vlan$(EXEEXT): test/pdpatterns/trdp-pd-test-vlan.c $(STAT
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-md-test$(EXEEXT): test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test application $(@F)'
@@ -491,7 +527,7 @@ $(OUTDIR)/trdp-md-test$(EXEEXT): test/mdpatterns/trdp-md-test.c $(STATS_SRC) $(S
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-md-test-fast$(EXEEXT): test/mdpatterns/trdp-md-test-fast.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test fast application $(@F)'
@@ -500,7 +536,7 @@ $(OUTDIR)/trdp-md-test-fast$(EXEEXT): test/mdpatterns/trdp-md-test-fast.c $(STAT
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-md-test-vlan$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test vlan application $(@F)'
@@ -508,7 +544,7 @@ $(OUTDIR)/trdp-md-test-vlan$(EXEEXT): $(OUTDIR)/libtrdp.a
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-md-reptestcaller$(EXEEXT): test/mdpatterns/rep-testcaller.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Caller application $(@F)'
@@ -517,7 +553,7 @@ $(OUTDIR)/trdp-md-reptestcaller$(EXEEXT): test/mdpatterns/rep-testcaller.c $(STA
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/trdp-md-reptestreplier$(EXEEXT): test/mdpatterns/rep-testreplier.c $(STATS_SRC) $(STATS_HEADER) $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MD test Replier application $(@F)'
@@ -526,7 +562,7 @@ $(OUTDIR)/trdp-md-reptestreplier$(EXEEXT): test/mdpatterns/rep-testreplier.c $(S
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) -I test/diverse \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a vtest.c
 			@$(ECHO) ' ### Building vtest application $(@F)'
@@ -534,7 +570,7 @@ $(OUTDIR)/vtest$(EXEEXT): $(OUTDIR)/libtrdp.a vtest.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/vostest$(EXEEXT): $(OUTDIR)/libtrdp.a LibraryTests.c
 			@$(ECHO) ' ### Building VOS test application $(@F)'
@@ -542,7 +578,7 @@ $(OUTDIR)/vostest$(EXEEXT): $(OUTDIR)/libtrdp.a LibraryTests.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/pd_responder$(EXEEXT): $(OUTDIR)/libtrdp.a pd_responder.c
 			@$(ECHO) ' ### Building PD test application $(@F)'
@@ -550,7 +586,7 @@ $(OUTDIR)/pd_responder$(EXEEXT): $(OUTDIR)/libtrdp.a pd_responder.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/testSub$(EXEEXT): $(OUTDIR)/libtrdp.a subTest.c
 			@$(ECHO) ' ### Building subscribe PD test application $(@F)'
@@ -558,7 +594,7 @@ $(OUTDIR)/testSub$(EXEEXT): $(OUTDIR)/libtrdp.a subTest.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/pdPull$(EXEEXT): $(OUTDIR)/libtrdp.a pdPull.c
 			@$(ECHO) ' ### Building PD pull test application $(@F)'
@@ -566,7 +602,7 @@ $(OUTDIR)/pdPull$(EXEEXT): $(OUTDIR)/libtrdp.a pdPull.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/localtest$(EXEEXT):   localtest/api_test.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
@@ -574,7 +610,7 @@ $(OUTDIR)/localtest$(EXEEXT):   localtest/api_test.c  $(OUTDIR)/libtrdp.a $(addp
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
 				-ltrdp \
 				$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/localtest2$(EXEEXT):   localtest/api_test_2.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
@@ -582,7 +618,7 @@ $(OUTDIR)/localtest2$(EXEEXT):   localtest/api_test_2.c  $(OUTDIR)/libtrdp.a $(a
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
 				-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/localtest3$(EXEEXT):   localtest/api_test_3.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
@@ -590,7 +626,7 @@ $(OUTDIR)/localtest3$(EXEEXT):   localtest/api_test_3.c  $(OUTDIR)/libtrdp.a $(a
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
 				-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/localtest4$(EXEEXT):   localtest/api_test_4.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
@@ -598,7 +634,7 @@ $(OUTDIR)/localtest4$(EXEEXT):   localtest/api_test_4.c  $(OUTDIR)/libtrdp.a $(a
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
 				-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/test_marshalling$(EXEEXT):   marshalling/test_marshalling.c  $(OUTDIR)/libtrdp.a $(addprefix $(OUTDIR)/,$(notdir $(TRDP_OPT_OBJS)))
 			@$(ECHO) ' ### Building local loop test tool $(@F)'
@@ -606,7 +642,7 @@ $(OUTDIR)/test_marshalling$(EXEEXT):   marshalling/test_marshalling.c  $(OUTDIR)
 				$(CFLAGS)  -Wno-unused-variable $(INCLUDES) -o $@\
 				-ltrdp \
 			$(LDFLAGS)
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/MCreceiver$(EXEEXT): $(OUTDIR)/libtrdp.a
 			@$(ECHO) ' ### Building MC joiner application $(@F)'
@@ -614,7 +650,7 @@ $(OUTDIR)/MCreceiver$(EXEEXT): $(OUTDIR)/libtrdp.a
 				-ltrdp \
 				$(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 				-o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/pdMcRouting$(EXEEXT): $(OUTDIR)/libtrdp.a pdMcRoutingTest.c
 			@$(ECHO) ' ### Building PD MC routing test receiver application $(@F)'
@@ -622,7 +658,7 @@ $(OUTDIR)/pdMcRouting$(EXEEXT): $(OUTDIR)/libtrdp.a pdMcRoutingTest.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@
+			@$(STRIP_CMD)
 
 $(OUTDIR)/mdDataLength$(EXEEXT): $(OUTDIR)/libtrdp.a mdDataLengthTest.c
 			@$(ECHO) ' ### Building PD MC routing test receiver application $(@F)'
@@ -630,7 +666,7 @@ $(OUTDIR)/mdDataLength$(EXEEXT): $(OUTDIR)/libtrdp.a mdDataLengthTest.c
 			    -ltrdp \
 			    $(LDFLAGS) $(CFLAGS) $(INCLUDES) \
 			    -o $@
-			@$(STRIP) $@		
+			@$(STRIP_CMD)
 
 ###############################################################################
 #
@@ -752,9 +788,12 @@ help:
 	@$(ECHO) "  * make vlan  	 # build test applications for vlan interface" >&2
 	@$(ECHO) "  * make install   # requires INSTALLDIR to be set and copies the libtrdpap.a lib there" >&2
 	@$(ECHO) " " >&2
-	@$(ECHO) "Static analysis (currently in prototype state) " >&2
+	@$(ECHO) "Static analysis " >&2
 	@$(ECHO) "  * make lint      - build LINT analysis files using the LINT binary under $FLINT" >&2
 	@$(ECHO) "  * make analyze   - analyze production sources using GCC -fanalyzer" >&2
+	@$(ECHO) " " >&2
+	@$(ECHO) "Runtime/dynamic analysis " >&2
+	@$(ECHO) "  * make sanitize  - build library and test applications with sanitizer support" >&2
 	@$(ECHO) " " >&2
 	@$(ECHO) "Build tree clean up helpers" >&2
 	@$(ECHO) "  * make clean     - remove all binaries and objects of the current target" >&2
