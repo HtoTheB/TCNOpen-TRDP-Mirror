@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: trdp_utils.c 2503 2026-12-02 13:56:59Z b-scherer $
+* $Id: trdp_utils.c 2520 2026-12-16 16:56:59Z b-scherer $
 *
+*      BS 2026-12-16: Fix incorrect bitmask comparison for TRDP_OPTION_NO_REUSE_MD_ADDR
 *      BS 2026-10-30: Ticket #477 Fix socket reuse lookup to require no supplied socket and a valid pool entry
 *      PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
 *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -1180,7 +1181,7 @@ TRDP_ERR_T  trdp_requestSocket (
         sock_options.reuseAddrPort  = (options & TRDP_OPTION_NO_REUSE_ADDR) ? FALSE : TRUE;
         if ((type == TRDP_SOCK_MD_UDP) || (type == TRDP_SOCK_MD_TCP))
         {
-            if ((options & TRDP_OPTION_NO_REUSE_MD_ADDR) == TRUE)
+            if ((options & TRDP_OPTION_NO_REUSE_MD_ADDR) != 0u)
             {
                 sock_options.reuseAddrPort = FALSE;
             }
