@@ -12,9 +12,9 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: vtest.h 2458 2024-07-11 08:04:08Z ahweiss $
+ * $Id: vtest.h 2522 2026-12-16 17:04:23Z b-scherer $
  */
 /**************************/
 /* error flags definition */
@@ -113,6 +113,7 @@ UINT32 gTestIP = 0;
 UINT16 gTestPort = 0;
 
 typedef struct {
+	BOOL8  runCommTests;
 	UINT32 srcIP;
 	UINT32 dstIP;
 	UINT32 mcIP;

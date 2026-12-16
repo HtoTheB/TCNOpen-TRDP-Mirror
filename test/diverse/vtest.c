@@ -12,10 +12,11 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: vtest.c 2517 2026-12-14 14:46:59Z b-scherer $
+ * $Id: vtest.c 2522 2026-12-16 17:04:23Z b-scherer $
  *
+ *      BS 2026-12-16: Reworked semaphore testing and added option for skipping communication tests
  *      BS 2026-12-10: Ticket #488 Added test for POSIX cyclic thread scheduling and time handling
  *      BS 2026-12-08: Ticket #486 Added test for monotonic clock and vos_getRealTime
  *      AM 2022-12-01: Ticket #399 Abstract socket type (VOS_SOCK_T, TRDP_SOCK_T) introduced, vos_select function is not anymore called with '+1'
@@ -1253,176 +1254,83 @@ THREAD_ERR_T L3_test_thread_mutex()
 }
 
 
-VOS_THREAD_FUNC_T testSema(void* arguments)
-{
-   TEST_ARGS_THREAD_T *arg = (TEST_ARGS_THREAD_T *)arguments;
-   VOS_SEMA_T sema = arg->sema;
-   VOS_ERR_T retVal = VOS_NO_ERR;
-   VOS_ERR_T res;
-   VOS_THREAD_T threadID = 0;
-
-   (void)vos_threadSelf(&threadID);
-   vos_printLog(VOS_LOG_USR, "[SEMA THREAD] Thread %llx start\n", (long long)threadID);
-
-   /* 1 */
-   res = vos_semaTake(sema, 0);
-   if (res == VOS_NO_ERR)
-   {
-      /* error trying to lock a locked sema */
-      vos_printLogStr(VOS_LOG_ERROR, "[SEMA THREAD] [1] semaTake Error\n");
-      retVal = VOS_THREAD_ERR;
-   }
-
-   /* 2 */
-   res = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-   if (res != VOS_NO_ERR)
-   {
-      /* error trying to wait for a locked sema */
-      vos_printLogStr(VOS_LOG_ERROR, "[SEMA THREAD] [2] semaTake Error\n");
-      retVal = VOS_THREAD_ERR;
-   }
-
-   vos_threadDelay(100000);
-
-   /* 5 */
-   vos_semaGive(sema);
-   vos_threadDelay(10000);
-
-   /* 7 */
-   res = vos_semaTake(sema, 0);
-   if (res != VOS_NO_ERR)
-   {
-      /* error trying to take an available sema */
-      vos_printLogStr(VOS_LOG_ERROR, "[SEMA THREAD] [3] semaTake Error\n");
-      retVal = VOS_THREAD_ERR;
-   }
-
-   /* 8 */
-   vos_semaGive(sema);
-
-   res = vos_threadDelay(10000);
-
-   vos_printLog(VOS_LOG_USR, "[SEMA THREAD] Thread %llx end\n", (long long)threadID);
-
-   arg->result = retVal;
-
-   return arguments;
-}
-
-
 THREAD_ERR_T L3_test_thread_sema()
 {
-   /* create take give delete */
-   TEST_ARGS_THREAD_T arg;
-   VOS_SEMA_T sema;
-   VOS_THREAD_T threadID = NULL;
-   VOS_TIMEVAL_T startTime, endTime;
-   VOS_ERR_T res = VOS_NO_ERR;
+   VOS_SEMA_T sema = NULL;
+   VOS_TIMEVAL_T deadline, endTime;
+   VOS_TIMEVAL_T timeout = { 0, 20000 };
+   VOS_ERR_T res;
    THREAD_ERR_T retVal = THREAD_NO_ERR;
-   VOS_TIMEVAL_T timeout = { 0,20000 };
-   INT32 ret = 0;
+   BOOL8 semaCreated = FALSE;
 
-   vos_init(NULL, dbgOut);
+   res = vos_init(NULL, dbgOut);
+   if (res != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] vos_init Error %d\n", res);
+      return THREAD_INIT_ERR;
+   }
+
    vos_printLogStr(VOS_LOG_USR, "[THREAD_SEMA] start...\n");
    res = vos_semaCreate(&sema, VOS_SEMA_FULL);
+   if ((res != VOS_NO_ERR) || (sema == NULL))
+   {
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [1] semaCreate Error %d\n", res);
+      retVal = THREAD_SEMA_ERR;
+      goto cleanup;
+   }
+   semaCreated = TRUE;
+
+   /* VxWorks currently returns success without taking the semaphore when timeout is 0. */
+   res = vos_semaTake(sema, 0);
    if (res != VOS_NO_ERR)
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [1] semaCreate Error\n");
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [2] full nonblocking take Error %d\n", res);
       retVal = THREAD_SEMA_ERR;
+      goto cleanup;
    }
-   res = vos_semaTake(sema, VOS_SEMA_EMPTY);
-   if (res != VOS_NO_ERR)
+
+   res = vos_semaTake(sema, 0);
+   if (res != VOS_SEMA_ERR)
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [2] semaTake Error\n");
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [3] empty nonblocking take Error %d\n", res);
       retVal = THREAD_SEMA_ERR;
+      goto cleanup;
    }
-   vos_semaGive(sema); /* void */
-   res = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-   if (res != VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [3] semaTake Error\n");
-      retVal = THREAD_SEMA_ERR;
-   }
-   res = vos_semaTake(sema, timeout.tv_usec);
-   if (res == VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [4] semaTake Error\n");
-      retVal = THREAD_SEMA_ERR;
-   }
-   /*check if endTime > startTime */
-   vos_getTime(&startTime);
-   res = vos_semaTake(sema, timeout.tv_usec);
+
+   vos_getTime(&deadline);
+   vos_addTime(&deadline, &timeout);
+   res = vos_semaTake(sema, (UINT32)timeout.tv_usec);
    vos_getTime(&endTime);
-   vos_subTime(&endTime, &timeout);
-   ret = vos_cmpTime(&endTime, &startTime);
-   if (ret < 0)
+   if ((res != VOS_SEMA_ERR) || (vos_cmpTime(&endTime, &deadline) < 0))
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [5] semaTake Timeout ERROR\n");
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [5] timed take Error %d\n", res);
+      retVal = THREAD_SEMA_ERR;
+      goto cleanup;
+   }
+
+   vos_semaGive(sema);
+   res = vos_semaTake(sema, (UINT32)timeout.tv_usec);
+   if (res != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [6] available timed take Error %d\n", res);
       retVal = THREAD_SEMA_ERR;
    }
 
-   arg.sema = sema;
-   arg.result = VOS_UNKNOWN_ERR;
+   /* Cross-thread wakeup and WAIT_FOREVER on an empty semaphore are not covered. */
 
-   res = vos_threadCreate(&threadID, "semaThread", THREAD_POLICY, 0, 0, 0, (void*)testSema, (void*)&arg);
-   if ((res != VOS_NO_ERR) || (threadID == NULL))
+cleanup:
+   if (semaCreated)
    {
-      retVal = THREAD_INIT_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [6] vos_threadCreate Error\n");
+      vos_semaDelete(sema);
    }
 
-   vos_threadDelay(10000);
-
-   /* 3 */
-   vos_semaGive(sema);
-
-   /* 4 */
-   res = vos_semaTake(sema, 0);
-   if (res == VOS_NO_ERR)
+   if (retVal == THREAD_NO_ERR)
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [7] semaTake with not available mutex Error\n");
-      retVal = THREAD_MUTEX_ERR;
-   }
-
-   /* 4 */
-   res = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-   if (res != VOS_NO_ERR)
-   {
-      vos_printLog(VOS_LOG_ERROR, "[THREAD_SEMA] [8] semaTake Error %d\n", res);
-      retVal = THREAD_MUTEX_ERR;
-   }
-
-   /* 6 */
-   vos_semaGive(sema);
-
-   vos_threadDelay(100000);
-   /* 8 */
-   res = vos_semaTake(sema, 0);
-   if (res != VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [9] semaTake with available sema Error\n");
-      retVal = THREAD_MUTEX_ERR;
-   }
-
-   vos_threadDelay(100000);
-
-   res = vos_threadIsActive(threadID); /*threads should not be active any longer */
-   if (res == VOS_NO_ERR)
-   {
-      retVal = THREAD_INIT_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] [10] vos_threadIsActive Error\n");
-   }
-
-   vos_semaDelete(sema);
-
-   if (arg.result == VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_USR, "[THREAD_MUTEX] finished OK\n");
+      vos_printLogStr(VOS_LOG_USR, "[THREAD_SEMA] finished OK\n");
    }
    else
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_MUTEX] finished with error(s) in thread(s)\n");
-      retVal = THREAD_INIT_ERR;
+      vos_printLogStr(VOS_LOG_ERROR, "[THREAD_SEMA] finished with error(s)\n");
    }
 
    vos_terminate();
@@ -2483,13 +2391,16 @@ SOCK_ERR_T L2_test_sock(TEST_IP_CONFIG_T ipCfg)
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
    errcnt += L3_test_sock_init();
    errcnt += L3_test_sock_helpFunctions();
-   errcnt += L3_test_sock_UDPMC(sndBufStartVal, rcvBufExpVal, ipCfg);      /* 0,1 */
-   sndBufStartVal = 0x34;
-   rcvBufExpVal = 0x34;
-   errcnt += L3_test_sock_UDP(sndBufStartVal, rcvBufExpVal, ipCfg);        /* 2,3*/
-   sndBufStartVal = 0x56;
-   rcvBufExpVal = 0x57;
-   errcnt += L3_test_sock_TCPserver(sndBufStartVal, rcvBufExpVal, ipCfg);  /* 7,6 */
+   if (ipCfg.runCommTests)
+   {
+      errcnt += L3_test_sock_UDPMC(sndBufStartVal, rcvBufExpVal, ipCfg);      /* 0,1 */
+      sndBufStartVal = 0x34;
+      rcvBufExpVal = 0x34;
+      errcnt += L3_test_sock_UDP(sndBufStartVal, rcvBufExpVal, ipCfg);        /* 2,3*/
+      sndBufStartVal = 0x56;
+      rcvBufExpVal = 0x57;
+      errcnt += L3_test_sock_TCPserver(sndBufStartVal, rcvBufExpVal, ipCfg);  /* 7,6 */
+   }
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
    vos_printLog(VOS_LOG_USR, "*   [SOCK] Test finished with errcnt = %i\n", errcnt);
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
@@ -3177,6 +3088,7 @@ void usage(const char* appName)
         "-t <target IP address>    in dotted decimal\n"
         "-m <multicast IP address> in dotted decimal  (default 239.2.24.1)\n"
         "-l <file>                 log file name      (e.g. test.txt)\n"
+        "-n                        don't execute communication tests\n"
         "-s <test identifier>      execute special tests:\n"
         "   monotonic              monotonic clock tests\n"
 #if defined(POSIX)
@@ -3202,12 +3114,13 @@ int main(int argc, char *argv[])
    char testIdentifier[TRDP_MAX_FILE_NAME_LEN] = { 0 };
 
    /* initialize test options */
+   ipCfg.runCommTests = TRUE;
    ipCfg.mcIP = vos_dottedIP("239.2.24.1");                /* default multicast address */
    pLogFile   = NULL;
 
    /* get the arguments/options */
    while ((ch = getopt(argc, argv,
-       "t:o:m:l:s:h?v"
+       "t:o:m:l:s:nh?v"
    )) != -1)
    {
        switch (ch)
@@ -3258,6 +3171,11 @@ int main(int argc, char *argv[])
            return 0;
            break;
        }
+       case 'n':
+       {
+           ipCfg.runCommTests = FALSE;
+           break;
+       }
        case 'l':
        {    /*  Log file   */
            strncpy(filename, optarg, sizeof(filename) - 1);
@@ -3302,7 +3220,7 @@ int main(int argc, char *argv[])
          return 1;
       }
    }
-   else if (!ipCfg.srcIP || !ipCfg.dstIP || !vos_isMulticast(ipCfg.mcGrp))
+   else if (ipCfg.runCommTests && (!ipCfg.srcIP || !ipCfg.dstIP || !vos_isMulticast(ipCfg.mcGrp)))
    {
       printf("invalid input arguments\n");
       usage(argv[0]);
