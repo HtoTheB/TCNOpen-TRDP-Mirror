@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# $Id: trdp_version.py 2510 2026-12-04 14:07:12Z b-scherer $
+# $Id: trdp_version.py 2525 2026-12-18 12:47:00Z b-scherer $
 #
 # Determine the TRDP build version.
 #
@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Dict, Optional, Tuple
 
 
 TRUNK_SENTINEL = 255
@@ -50,7 +51,7 @@ DEFAULT_HEADER = REPO_ROOT / "src" / "common" / "trdp_private.h"
 DEFAULT_REPO = REPO_ROOT
 
 
-def read_defines(header: Path) -> dict[str, int]:
+def read_defines(header: Path) -> Dict[str, int]:
     """Read the four numeric TRDP version defines from trdp_private.h."""
 
     text = header.read_text(encoding="utf-8")
@@ -79,7 +80,7 @@ def read_defines(header: Path) -> dict[str, int]:
     return values
 
 
-def parse_svnversion(value: str) -> int | None:
+def parse_svnversion(value: str) -> Optional[int]:
     """
     Parse output from svnversion -c.
 
@@ -105,15 +106,16 @@ def parse_svnversion(value: str) -> int | None:
     return int(match.group(1), 10)
 
 
-def get_revision_svnversion(repo: Path, exe: str) -> int | None:
+def get_revision_svnversion(repo: Path, exe: str) -> Optional[int]:
     """Determine the working-copy revision using svnversion."""
 
     try:
         result = subprocess.run(
             [exe, "-c", str(repo)],
             check=True,
-            text=True,
-            capture_output=True,
+            universal_newlines=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -121,15 +123,16 @@ def get_revision_svnversion(repo: Path, exe: str) -> int | None:
     return parse_svnversion(result.stdout)
 
 
-def get_revision_subwcrev(repo: Path, exe: str) -> int | None:
+def get_revision_subwcrev(repo: Path, exe: str) -> Optional[int]:
     """Determine the working-copy revision using TortoiseSVN SubWCRev."""
 
     try:
         result = subprocess.run(
             [exe, str(repo)],
             check=True,
-            text=True,
-            capture_output=True,
+            universal_newlines=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -146,7 +149,7 @@ def get_revision_subwcrev(repo: Path, exe: str) -> int | None:
     return int(match.group(1), 10)
 
 
-def get_revision(repo: Path) -> tuple[int | None, str | None]:
+def get_revision(repo: Path) -> Tuple[Optional[int], Optional[str]]:
     """
     Determine the SVN revision using an available command-line tool.
 
@@ -173,7 +176,7 @@ def get_revision(repo: Path) -> tuple[int | None, str | None]:
     return None, None
 
 
-def make_defines(values: dict[str, int], compiler: str) -> str:
+def make_defines(values: Dict[str, int], compiler: str) -> str:
     """Create compiler command-line definitions."""
 
     if compiler == "gcc":
