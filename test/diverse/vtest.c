@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: vtest.c 2522 2026-12-16 17:04:23Z b-scherer $
+ * $Id: vtest.c 2523 2026-12-18 08:13:21Z b-scherer $
  *
+ *      BS 2026-12-18: Reworked shared memory testing
  *      BS 2026-12-16: Reworked semaphore testing and added option for skipping communication tests
  *      BS 2026-12-10: Ticket #488 Added test for POSIX cyclic thread scheduling and time handling
  *      BS 2026-12-08: Ticket #486 Added test for monotonic clock and vos_getRealTime
@@ -41,7 +42,7 @@
 #endif
 #endif
 
-#define APP_VERSION         "2.1"
+#define APP_VERSION         "2.2"
 #define APP_USE             "This tool tests the VOS layer."
 
 static FILE *pLogFile;
@@ -2089,162 +2090,151 @@ SOCK_ERR_T L3_test_sock_TCPserver(UINT8 sndBufStartVal, UINT8 rcvBufExpVal, TEST
    return retVal;
 }
 
-VOS_THREAD_FUNC_T L3_test_sharedMem_write(void* arguments)
+SHMEM_ERR_T L3_test_sharedMem()
 {
-   TEST_ARGS_SHMEM_T *arg = (TEST_ARGS_SHMEM_T*)arguments;
-   VOS_SHRD_T handle = 0;
-   UINT8 *pMemArea = 0;
-   UINT32 size = arg->size;
-   UINT32 content = arg->content;
-   VOS_ERR_T res = VOS_NO_ERR;
-   VOS_ERR_T retVal = VOS_NO_ERR;
-   VOS_SEMA_T sema = arg->sema;
-
-   vos_init(NULL, dbgOut);
-   vos_printLogStr(VOS_LOG_USR, "[SHMEM Write] start\n");
-   res = vos_sharedOpen(arg->key, &handle, &pMemArea, &size);
-   if (res != VOS_NO_ERR)
-   {
-      retVal = VOS_UNKNOWN_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM Write] vos_sharedOpen() ERROR\n");
-       vos_terminate();
-       return 0;
-
-   }
-   vos_printLog(VOS_LOG_USR, "handle = %llx\n", *(long long *)handle);
-   vos_printLog(VOS_LOG_USR, "pMemArea = %llx\n", (long long)pMemArea);
-   memcpy(pMemArea, &content, 4);
-   vos_printLog(VOS_LOG_USR, "*pMemArea = %x\n", *pMemArea);
-   res = vos_sharedClose(handle, pMemArea);
-   if (res != VOS_NO_ERR)
-   {
-      retVal = VOS_UNKNOWN_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM Write] vos_sharedClose() ERROR\n");
-   }
-   arg->result = retVal;
-   vos_semaGive(sema);
-
-   if (retVal)
-   {
-      vos_printLog(VOS_LOG_ERROR, "[SHMEM Write] finished with ERROR %i\n", retVal);
-   }
-   else
-   {
-      vos_printLogStr(VOS_LOG_USR, "[SHMEM Write] finished OK\n");
-   }
-
-   vos_terminate();
-   return 0;
-}
-
-VOS_THREAD_FUNC_T L3_test_sharedMem_read(void* arguments)
-{
-   TEST_ARGS_SHMEM_T *arg = (TEST_ARGS_SHMEM_T*)arguments;
-   VOS_SHRD_T handle = 0;
-   UINT8 *pMemArea = 0;
-   UINT32 size = arg->size;
-   UINT32 content = 0;
-   VOS_ERR_T res = VOS_NO_ERR;
-   VOS_ERR_T retVal = VOS_NO_ERR;
-   VOS_SEMA_T sema = arg->sema;
-
-   vos_init(NULL, dbgOut);
-   vos_printLogStr(VOS_LOG_USR, "[SHMEM Read] start\n");
-   res = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-
-   res = vos_sharedOpen(arg->key, &handle, &pMemArea, &size);
-   if (res != VOS_NO_ERR)
-   {
-      retVal = VOS_UNKNOWN_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM Read] vos_sharedOpen() ERROR\n");
-   }
-   memcpy(&content, pMemArea, 4);
-   vos_printLog(VOS_LOG_USR, "pMemArea = %llx\n", (long long)pMemArea);
-   vos_printLog(VOS_LOG_USR, "content = %x\n", content);
-   res = vos_sharedClose(handle, pMemArea);
-   if (content != arg->content)
-   {
-      retVal = VOS_UNKNOWN_ERR;
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM Read] vos_sharedClose() ERROR\n");
-   }
-   arg->result = retVal;
-   vos_semaGive(sema);
-   if (retVal)
-   {
-      vos_printLog(VOS_LOG_ERROR, "[SHMEM Read] finished with ERROR %i\n", retVal);
-   }
-   else
-   {
-      vos_printLogStr(VOS_LOG_USR, "[SHMEM Read] finished OK\n");
-   }
-   vos_terminate();
-   return 0;
-}
-
-SHMEM_ERR_T L3_test_sharedMem()/*--> improve / check test!*/
-{
-   VOS_THREAD_T writeThread = 0;
-   VOS_THREAD_T readThread = 0;
-   TEST_ARGS_SHMEM_T arg1, arg2;
+   static const CHAR8 hex[] = "0123456789abcdef";
+   CHAR8 key[29] = "/vt_";
+   VOS_UUID_T uuid = { 0 };
+   VOS_SHRD_T first = NULL, second = NULL;
+   UINT8 *firstArea = NULL, *secondArea = NULL;
+   UINT32 firstSize = 4, secondSize = 4, i;
+   BOOL8 firstOpened = FALSE, secondOpened = FALSE;
+   VOS_ERR_T ret;
    SHMEM_ERR_T retVal = SHMEM_NO_ERR;
-   VOS_ERR_T ret = VOS_NO_ERR;
-   VOS_ERR_T ret2 = VOS_NO_ERR;
-   VOS_SHRD_T handle = 0;
-   UINT8 *pMemArea = 0;
-   VOS_SEMA_T sema = 0;
 
-   vos_init(NULL, dbgOut);
-
-   arg1.content = 0x12345678;
-   arg1.size = 4;
-   arg2.content = arg1.content;
-   arg2.size = arg1.size;
-   vos_strncpy(arg1.key, "shmem1452", 20);
-   vos_strncpy(arg2.key, "shmem1452", 20);
-
-   vos_semaCreate(&sema, VOS_SEMA_EMPTY);
+   ret = vos_init(NULL, dbgOut);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] vos_init() ERROR %d\n", ret);
+      return SHMEM_ALL_ERR;
+   }
+   vos_getUuid(uuid);
+   for (i = 0; i < 12; i++)
+   {
+      key[4 + 2 * i] = hex[uuid[i] >> 4];
+      key[5 + 2 * i] = hex[uuid[i] & 15u];
+   }
+   key[28] = '\0';
    vos_printLogStr(VOS_LOG_USR, "[SHMEM] start...\n");
+   ret = vos_sharedOpen(key, &first, &firstArea, &firstSize);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] first open ERROR %d\n", ret);
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   firstOpened = TRUE;
+   if (first == NULL || firstArea == NULL || firstSize < 4)
+   {
+      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] invalid first mapping\n");
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   for (i = 0; i < 4; i++)
+   {
+      ((volatile UINT8 *)firstArea)[i] = (UINT8)(0x12u + i);
+   }
+   ret = vos_sharedOpen(key, &second, &secondArea, &secondSize);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] second open ERROR %d\n", ret);
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   secondOpened = TRUE;
+   if (second == NULL || secondArea == NULL || secondSize < 4)
+   {
+      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] invalid second mapping\n");
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   for (i = 0; i < 4; i++)
+   {
+      if (((volatile UINT8 *)secondArea)[i] != (UINT8)(0x12u + i))
+      {
+         vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] first pattern mismatch\n");
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+      ((volatile UINT8 *)secondArea)[i] = (UINT8)(0x54u + i);
+   }
+   for (i = 0; i < 4; i++)
+   {
+      if (((volatile UINT8 *)firstArea)[i] != (UINT8)(0x54u + i))
+      {
+         vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] second pattern mismatch\n");
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+   }
+   ret = vos_sharedClose(second, secondArea);
+   secondOpened = FALSE;
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] second close ERROR %d\n", ret);
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   secondSize = 4;
+   ret = vos_sharedOpen(key, &second, &secondArea, &secondSize);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] reopen ERROR %d\n", ret);
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   secondOpened = TRUE;
+   if (second == NULL || secondArea == NULL || secondSize < 4)
+   {
+      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] invalid reopened mapping\n");
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   for (i = 0; i < 4; i++)
+   {
+      if (((volatile UINT8 *)secondArea)[i] != (UINT8)(0x54u + i))
+      {
+         vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] reopened pattern mismatch\n");
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+   }
+   ret = vos_sharedClose(first, firstArea);
+   firstOpened = FALSE;
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM] first close ERROR %d\n", ret);
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   for (i = 0; i < 4; i++)
+   {
+      if (((volatile UINT8 *)secondArea)[i] != (UINT8)(0x54u + i))
+      {
+         vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] remaining mapping mismatch\n");
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+   }
 
-   ret = vos_sharedOpen(arg1.key, &handle, &pMemArea, &(arg1.size));
-   if (ret != VOS_NO_ERR)
+cleanup:
+   if (secondOpened && second != NULL && secondArea != NULL)
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] vos_sharedOpen() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
+      ret = vos_sharedClose(second, secondArea);
+      if (ret != VOS_NO_ERR)
+      {
+         vos_printLog(VOS_LOG_ERROR, "[SHMEM] second close ERROR %d\n", ret);
+         retVal = SHMEM_ALL_ERR;
+      }
    }
-   arg1.sema = sema;
-   arg2.sema = sema;
-   ret = vos_threadCreate(&writeThread, "writeThread", THREAD_POLICY, 0, 0, 0, (void*)L3_test_sharedMem_write, (void*)&arg1);
-   ret2 = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-   if (ret2 != VOS_NO_ERR)
+   if (firstOpened && first != NULL && firstArea != NULL)
    {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] vos_semaTake() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
-   }
-   if ((ret != VOS_NO_ERR) || (arg1.result != VOS_NO_ERR))
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] writeThread() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
-   }
-   vos_semaGive(sema);
-   ret = vos_threadCreate(&readThread, "readThread", THREAD_POLICY, 0, 0, 0, (void*)L3_test_sharedMem_read, (void*)&arg2);
-   vos_threadDelay(50000);
-   ret2 = vos_semaTake(sema, VOS_SEMA_WAIT_FOREVER);
-   if (ret2 != VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] vos_semaTake() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
-   }
-   if ((ret != VOS_NO_ERR) || (arg1.result != VOS_NO_ERR))
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] readThread() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
-   }
-   vos_semaDelete(sema);
-   ret = vos_sharedClose(handle, pMemArea);
-   if (ret != VOS_NO_ERR)
-   {
-      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM] vos_sharedClose() ERROR\n");
-      retVal = SHMEM_ALL_ERR;
+      ret = vos_sharedClose(first, firstArea);
+      if (ret != VOS_NO_ERR)
+      {
+         vos_printLog(VOS_LOG_ERROR, "[SHMEM] first close ERROR %d\n", ret);
+         retVal = SHMEM_ALL_ERR;
+      }
    }
    if (retVal)
    {

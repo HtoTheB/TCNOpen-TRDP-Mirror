@@ -15,7 +15,7 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Toshiba Corporation, Japan, 2013. All rights reserved.
  *
- * $Id: tau_ladder.c 1998 2019-08-15 13:05:01Z bloehr $
+ * $Id: tau_ladder.c 2523 2026-12-18 08:13:21Z b-scherer $
  *
  */
 
@@ -53,6 +53,8 @@
 /******************************************************************************
  *   Locals
  */
+
+static BOOL8 trafficStoreCleanupFailed = FALSE;
 
 /******************************************************************************
  *   Globals
@@ -97,6 +99,8 @@ TRDP_ERR_T tau_ladder_init (void)
     extern VOS_SHRD_T   pTrafficStoreHandle;               /* Pointer to Traffic Store Handle */
     extern UINT8        *pTrafficStoreAddr;         /* pointer to pointer to Traffic Store Address */
     UINT32              trafficStoreSize = TRAFFIC_STORE_SIZE; /* Traffic Store Size : 64KB */
+    VOS_SHRD_T          trafficStoreHandle = NULL;
+    UINT8               *trafficStoreAddr = NULL;
 
 #if 0
     /* PDComLadderThread */
@@ -113,6 +117,12 @@ TRDP_ERR_T tau_ladder_init (void)
     /* Traffic Store Mutex Create */
     TRDP_ERR_T          ret     = TRDP_MUTEX_ERR;
     VOS_ERR_T           vosErr  = VOS_NO_ERR;
+
+    if (trafficStoreCleanupFailed)
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "Traffic Store cleanup failed; initialization cannot be retried\n");
+        return TRDP_MUTEX_ERR;
+    }
 
 #if 0
     /*    PDComLadder Thread Active ? */
@@ -157,21 +167,37 @@ TRDP_ERR_T tau_ladder_init (void)
     if (vosErr != VOS_NO_ERR)
     {
         vos_printLog(VOS_LOG_ERROR, "TRDP Traffic Store Mutex Lock failed. VOS Error: %d\n", vosErr);
+        trafficStoreCleanupFailed = TRUE;
         return ret;
     }
 
     /* Create the Traffic Store */
-    vosErr = vos_sharedOpen(TRAFFIC_STORE, &pTrafficStoreHandle, &pTrafficStoreAddr, &trafficStoreSize);
+    vosErr = vos_sharedOpen(TRAFFIC_STORE, &trafficStoreHandle, &trafficStoreAddr, &trafficStoreSize);
     if (vosErr != VOS_NO_ERR)
     {
         vos_printLog(VOS_LOG_ERROR, "TRDP Traffic Store Create failed. VOS Error: %d\n", vosErr);
-        ret = TRDP_MEM_ERR;
-        return ret;
+        if (trafficStoreHandle != NULL || trafficStoreAddr != NULL)
+        {
+            trafficStoreCleanupFailed = TRUE;
+        }
+        pTrafficStoreHandle = NULL;
+        pTrafficStoreAddr = NULL;
+        goto cleanupTrafficStoreMutex;
     }
-    else
+    if (trafficStoreSize < TRAFFIC_STORE_SIZE)
     {
-        pTrafficStoreHandle->sharedMemoryName = TRAFFIC_STORE;
+        vos_printLog(VOS_LOG_ERROR, "Traffic Store too small: %u\n", trafficStoreSize);
+        if (vos_sharedClose(trafficStoreHandle, trafficStoreAddr) != VOS_NO_ERR)
+        {
+            vos_printLogStr(VOS_LOG_ERROR, "Release undersized Traffic Store failed\n");
+            trafficStoreCleanupFailed = TRUE;
+        }
+        pTrafficStoreHandle = NULL;
+        pTrafficStoreAddr = NULL;
+        goto cleanupTrafficStoreMutex;
     }
+    pTrafficStoreHandle = trafficStoreHandle;
+    pTrafficStoreAddr = trafficStoreAddr;
 
     /* Traffic Store Mutex unlock */
     vos_mutexUnlock(pTrafficStoreMutex);
@@ -217,6 +243,17 @@ TRDP_ERR_T tau_ladder_init (void)
 #endif
 
     return TRDP_NO_ERR;    /* TRDP_NO_ERR */
+
+cleanupTrafficStoreMutex:
+    if (vos_mutexUnlock(pTrafficStoreMutex) != VOS_NO_ERR)
+    {
+        vos_printLogStr(VOS_LOG_ERROR, "Traffic Store Mutex unlock failed\n");
+        trafficStoreCleanupFailed = TRUE;
+        return TRDP_MUTEX_ERR;
+    }
+    vos_mutexDelete(pTrafficStoreMutex);
+    pTrafficStoreMutex = NULL;
+    return TRDP_MEM_ERR;
 }
 
 /******************************************************************************/
@@ -239,8 +276,11 @@ TRDP_ERR_T tau_ladder_terminate (void)
     if (vos_sharedClose(pTrafficStoreHandle, pTrafficStoreAddr) != VOS_NO_ERR)
     {
         vos_printLog(VOS_LOG_ERROR, "Release Traffic Store shared memory failed\n");
+        trafficStoreCleanupFailed = TRUE;
         err = TRDP_MEM_ERR;
     }
+    pTrafficStoreHandle = NULL;
+    pTrafficStoreAddr = NULL;
     tau_unlockTrafficStore();
 
     /* Delete Traffic Store Mutex */

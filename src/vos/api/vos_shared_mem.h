@@ -13,11 +13,12 @@
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright TOSHIBA, Japan, and others, 2013.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
  * $Id: vos_mem.h 282 2013-01-11 07:08:44Z 97029 $
  *
+ *      BS 2026-12-18: Ticket #493 Fix POSIX shared memory lifecycle and resource management
  *      BL 2019-06-12: Ticket #238 VOS: Public API headers include private header file
  *
  */
@@ -74,6 +75,8 @@ typedef struct VOS_SHRD *VOS_SHRD_T;
  *  @param[in,out]  pSize           Pointer to size of area to allocate, on return actual size after attach
  *  @retval         VOS_NO_ERR      no error
  *  @retval         VOS_MEM_ERR     no memory available
+ *  @retval         VOS_PARAM_ERR   invalid parameter
+ *  @retval         VOS_UNKNOWN_ERR operating-system or invalid object error
  */
 
 EXT_DECL VOS_ERR_T vos_sharedOpen (
@@ -87,12 +90,16 @@ EXT_DECL VOS_ERR_T vos_sharedOpen (
 /** Close connection to the shared memory area.
  *  If the area was created by the calling process, the area will be closed (freed). If the area was attached,
  *  it will be detached.
+ *  On POSIX, a valid handle passed with its matching mapping is consumed even
+ *  if cleanup fails. Do not retry close or use that handle after the call.
  *    This function is not available in each target implementation.
  *
  *  @param[in]      handle           Returned handle
  *  @param[in]      pMemoryArea      Pointer to memory area
  *  @retval         VOS_NO_ERR       no error
  *  @retval         VOS_MEM_ERR      no memory available
+ *  @retval         VOS_PARAM_ERR    invalid parameter
+ *  @retval         VOS_UNKNOWN_ERR  operating-system cleanup error
  */
 
 EXT_DECL VOS_ERR_T vos_sharedClose (

@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: vos_private.h 2444 2024-05-31 07:52:47Z ahweiss $
+ * $Id: vos_private.h 2523 2026-12-18 08:13:21Z b-scherer $
  *
+ *      BS 2026-12-18: Ticket #493 Fix POSIX shared memory lifecycle and resource management
  *      RD 2024-05-29: Ticket #454 #455 QNX compiler warnings on strerror_r
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
@@ -90,6 +91,9 @@ struct VOS_SHRD
 {
     INT32   fd;                     /* File descriptor */
     CHAR8   *sharedMemoryName;      /* shared memory Name */
+    UINT32  size;
+    UINT8   *area;
+    BOOL8   created;
 };
 
 
