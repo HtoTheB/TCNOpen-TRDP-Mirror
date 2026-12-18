@@ -1,5 +1,5 @@
 #//
-#// $Id: CENTOS_X86_64_config 2384 2023-04-03 14:44:47Z chris-wetzler $
+#// $Id: CENTOS_X86_64_config 2526 2026-12-18 13:10:05Z b-scherer $
 #//
 #// DESCRIPTION    Config file to make TRDP for CentOS target
 #//
@@ -21,7 +21,7 @@ DOXYPATH = /usr/local/bin/
 # Needs: libuuid (sudo yum install libuuid-devel)
 
 CFLAGS += -Wall -m64 -fstrength-reduce -fno-builtin -fsigned-char -pthread -fPIC -D_GNU_SOURCE -DPOSIX -DL_ENDIAN
-CFLAGS += -Wno-unknown-pragmas -Wno-format -Wno-unused-label -Wno-unused-function -Wno-int-to-void-pointer-cast -Wno-self-assign
+CFLAGS += -Wno-unknown-pragmas -Wno-format -Wno-unused-label -Wno-unused-function
 LDFLAGS += -lrt
 
 INCPATH += -I/usr/include/uuid

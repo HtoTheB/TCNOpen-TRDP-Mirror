@@ -1,5 +1,5 @@
 #//
-#// $Id: LINUX_TSN_config 2401 2023-10-05 11:27:47Z peter-liesner $
+#// $Id: LINUX_TSN_config 2526 2026-12-18 13:10:05Z b-scherer $
 #//
 #// DESCRIPTION    Config file to make TRDP for native Linux
 #//
@@ -24,7 +24,7 @@ DOXYPATH = /usr/bin/
 # the _GNU_SOURCE is needed to get the extended poll feature for the POSIX socket
 
 CFLAGS += -Wall -fstrength-reduce -fno-builtin -fsigned-char -pthread -fPIC -D_GNU_SOURCE -DPOSIX -DHAS_UUID
-CFLAGS += -Wno-unknown-pragmas -Wno-format -Wno-unused-label -Wno-unused-function -Wno-int-to-void-pointer-cast -Wno-self-assign
+CFLAGS += -Wno-unknown-pragmas -Wno-format -Wno-unused-label -Wno-unused-function
 
 INCPATH += -I/usr/include/uuid
 LDFLAGS += -lrt -luuid
