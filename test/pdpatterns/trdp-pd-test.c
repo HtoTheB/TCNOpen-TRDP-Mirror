@@ -15,8 +15,9 @@
  *          Copyright UniControls, 2013. All rights reserved.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: trdp-pd-test.c 2495 2026-11-27 14:24:31Z b-scherer $
+ * $Id: trdp-pd-test.c 2524 2026-12-18 12:23:10Z b-scherer $
  *
+ *      BS 2026-12-18: Ticket #488 Added missing includes affecting TSN build support
  *      BS 2026-11-27: Fixed compilation errors occured with gcc
  *     AHW 2024-06-19: Ticket #458 Unify cmd line interfaces of tests
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
@@ -33,6 +34,7 @@
 #include <string.h>
 
 #include "trdp_if_light.h"
+#include "trdp_tsn_def.h"
 
 #if defined (POSIX)
 #include <unistd.h>

@@ -15,8 +15,9 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: trdp_utils.c 2520 2026-12-16 16:56:59Z b-scherer $
+* $Id: trdp_utils.c 2524 2026-12-18 12:23:10Z b-scherer $
 *
+*      BS 2026-12-18: Ticket #488 Fixed socket handling issue affecting TSN runtime support
 *      BS 2026-12-16: Fix incorrect bitmask comparison for TRDP_OPTION_NO_REUSE_MD_ADDR
 *      BS 2026-10-30: Ticket #477 Fix socket reuse lookup to require no supplied socket and a valid pool entry
 *      PL 2023-10-05: Ticket #437 Loss of UDP messages if a distant equipment is not available
@@ -1197,6 +1198,7 @@ TRDP_ERR_T  trdp_requestSocket (
                 sock_options.nonBlocking = TRUE;  /* MD UDP sockets are always non blocking because they are polled */
             /* fall thru! */
             case TRDP_SOCK_PD:
+            case TRDP_SOCK_PD_TSN:
                 err = (TRDP_ERR_T) vos_sockOpenUDP(&iface[lIndex].sock, &sock_options);
                 if (err != TRDP_NO_ERR)
                 {

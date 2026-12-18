@@ -12,11 +12,12 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
 /*
-* $Id: vos_sockTSN.c 2422 2023-10-23 15:57:53Z ahweiss $
+* $Id: vos_sockTSN.c 2524 2026-12-18 12:23:10Z b-scherer $
 *
+*      BS 2026-12-18: Ticket #488 Fixed usage of includes affecting build support
 *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
 *      PL 2023-04-19: Ticket #430 PC Lint Analysis and Fix
 *     CWE 2023-03-28: Ticket #342 Updating TSN / VLAN / RT-thread code
@@ -51,13 +52,12 @@
 #endif
 
 #ifdef __linux
-#   include <linux/if.h>
 #   include <byteswap.h>
 #else
-#   include <net/if.h>
 #   include <net/if_types.h>
 #endif
 
+#include <net/if.h>
 #include <netinet/ip.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>

@@ -11,8 +11,9 @@
  *
  * @remarks         Copyright NewTec GmbH, 2018. All rights reserved.
  *
- * $Id: receiveTSN.c 2445 2024-05-31 09:12:34Z ahweiss $
+ * $Id: receiveTSN.c 2524 2026-12-18 12:23:10Z b-scherer $
  *
+ *      BS 2026-12-18: Ticket #488 Added missing includes affecting TSN build support
  *     AHW 2024-05-31: Ticket #456 Example crashes with memory fault
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *     CWE 2023-03-28: Ticket #342 Updating TSN / VLAN / RT-thread code
@@ -34,6 +35,7 @@
 #endif
 
 #include "trdp_if_light.h"
+#include "trdp_tsn_def.h"
 #include "vos_utils.h"
 #include "vos_thread.h"
 

@@ -11,8 +11,9 @@
  *
  * @remarks         Copyright NewTec GmbH, 2018. All rights reserved.
  *
- * $Id: sendTSN.c 2401 2023-10-05 11:27:47Z peter-liesner $
+ * $Id: sendTSN.c 2524 2026-12-18 12:23:10Z b-scherer $
  *
+ *      BS 2026-12-18: Ticket #488 Added missing includes affecting TSN build support
  *      PL 2023-10-05: Ticket #439 Date Time dependency of publishing PD telegrams Multicast.
  *      PL 2023-07-13: Ticket #435 Cleanup VLAN and TSN for options for Linux systems
  *     CWE 2023-03-28: Ticket #342 Updating TSN / VLAN / RT-thread code
@@ -35,6 +36,7 @@
 #endif
 
 #include "trdp_if_light.h"
+#include "trdp_tsn_def.h"
 #include "vos_thread.h"
 #include "vos_utils.h"
 
@@ -620,7 +622,7 @@ int main (int argc, char *argv[])
     
     if (err != TRDP_NO_ERR)
     {
-        vos_printLogStr(VOS_LOG_USR, "publisher error\n");
+        vos_printLogStr(VOS_LOG_USR, "Non-TSN publisher error\n");
         tlc_terminate();
         return 1;
     }
@@ -646,8 +648,14 @@ int main (int argc, char *argv[])
                                         0u,    /*  stack size (default 4 x PTHREAD_STACK_MIN)   */
                                         (VOS_THREAD_FUNC_T) dataAppThreadTsn, &gAppContextTsn);
 
-
-
+    if (err != TRDP_NO_ERR)
+    {
+        vos_printLog(VOS_LOG_ERROR,
+                    "TSN Data Producer creation failed (%d)\n",
+                    err);
+        tlc_terminate();
+        return 1;
+    }
 
     /****************************************************************************/
     /* Enter the main loop.                                                     */
