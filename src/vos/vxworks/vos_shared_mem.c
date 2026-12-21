@@ -12,14 +12,15 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: vos_shared_mem.c 2422 2023-10-23 15:57:53Z ahweiss $
+ * $Id: vos_shared_mem.c 2527 2026-12-21 10:12:15Z b-scherer $
  *
- *		MM 2023-10-09: Ticket #442: Adaption for VxWorks 23.03
+ *      BS 2026-12-21: Ticket #494 Make POSIX shared memory optional for VxWorks
+ *      MM 2023-10-09: Ticket #442 Adaption for VxWorks 23.03
  *      MM 2021-03-05: Ticket #360 Adaption for VxWorks7
- *      BL 2018-03-22: Ticket #192: Compiler warnings on Windows (minGW)
+ *      BL 2018-03-22: Ticket #192 Compiler warnings on Windows (minGW)
  */
 
 #ifndef VXWORKS
@@ -33,16 +34,21 @@
 
 #include "vos_shared_mem.h"
 #include "vos_types.h"
+
+#ifndef VOS_VXWORKS_NO_SHM
+
 #include "vos_mem.h"
 #include "vos_utils.h"
-#include "vos_private.h"    
+#include "vos_private.h"
 
 #include <vxWorks.h>
-#include <semLib.h>
 #include <stat.h>
 #include <sys/mman.h>
-#include "sysLib.h"
 #include <unistd.h>
+#include <fcntl.h>
+#include <string.h>
+
+#endif
 
 
 
@@ -87,6 +93,26 @@ EXT_DECL VOS_ERR_T vos_sharedOpen (
     UINT8       * *ppMemoryArea,
     UINT32      *pSize)
 {
+#ifdef VOS_VXWORKS_NO_SHM
+    (void)pKey;
+
+    if (pHandle != NULL)
+    {
+        *pHandle = NULL;
+    }
+
+    if (ppMemoryArea != NULL)
+    {
+        *ppMemoryArea = NULL;
+    }
+
+    if (pSize != NULL)
+    {
+        *pSize = 0u;
+    }
+
+    return VOS_UNKNOWN_ERR;
+#else
     VOS_ERR_T       ret         = VOS_MEM_ERR;
     static INT32    fd;                      /* Shared Memory file descriptor */
     struct    stat  sharedMemoryStat;        /* Shared Memory Stat */
@@ -144,6 +170,7 @@ EXT_DECL VOS_ERR_T vos_sharedOpen (
     }
 
     return VOS_NO_ERR;
+#endif
 }
 
 /**********************************************************************************************************************/
@@ -163,7 +190,11 @@ EXT_DECL VOS_ERR_T vos_sharedClose (
     const UINT8 *pMemoryArea)
 {
     (void)pMemoryArea;
+#ifdef VOS_VXWORKS_NO_SHM
+    (void)handle;
 
+    return VOS_UNKNOWN_ERR;
+#else
     if (close(handle->fd) == -1)
     {
         vos_printLogStr(VOS_LOG_ERROR, "Shared Memory file close failed\n");
@@ -179,4 +210,5 @@ EXT_DECL VOS_ERR_T vos_sharedClose (
         vos_memFree(handle->sharedMemoryName);
     }
     return VOS_NO_ERR;
+#endif
 }

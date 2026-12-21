@@ -1,5 +1,5 @@
 #//
-#// $Id: rules.mk 2513 2026-12-08 11:20:46Z b-scherer $
+#// $Id: rules.mk 2527 2026-12-21 10:12:15Z b-scherer $
 #//
 #// DESCRIPTION    Basic Make Rules to create TRDP
 #//
@@ -34,7 +34,7 @@ ifeq ($(TARGET_OS), VXWORKS)
     STRIP	= @echo "No stripping in VxWorks"
     OBJCOPY = $(TCPATH)objcopy$(TCPOSTFIX)
     OBJDUMP = $(TCPATH)objdump$(TCPOSTFIX)
-    RANLIB	= $(TCPATH)RANLIB$(TCPOSTFIX)
+    RANLIB	= $(TCPATH)ranlib$(TCPOSTFIX)
 else
     ifeq ($(TARGET_OS), INTEGRITY)
         CC	= cc$(TCPOSTFIX)

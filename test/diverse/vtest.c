@@ -14,7 +14,7 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: vtest.c 2523 2026-12-18 08:13:21Z b-scherer $
+ * $Id: vtest.c 2527 2026-12-21 10:12:15Z b-scherer $
  *
  *      BS 2026-12-18: Reworked shared memory testing
  *      BS 2026-12-16: Reworked semaphore testing and added option for skipping communication tests
@@ -29,7 +29,12 @@
 
 #include "vtest.h"
 #include "printOwnStatistics.h"
+
+#ifdef VXWORKS
+#include <unistd.h>
+#else
 #include "getopt.h"
+#endif
 
 #if defined(WIN32) || defined(WIN64)
 #include <windows.h>
