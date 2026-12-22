@@ -12,12 +12,13 @@
  *
  * @remarks This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. 
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
- *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
+ *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  */
  /*
- * $Id: vos_private.h 2433 2024-02-09 10:00:30Z ahweiss $
+ * $Id: vos_private.h 2528 2026-12-22 15:07:24Z b-scherer $
  *
- *     AHW 2021-05-26: Ticket #322: Subscriber multicast message routing in multi-home device
+ *      BS 2026-12-22: Ticket #495 Fix VxWorks POSIX shared-memory lifecycle and add optional shared-mapping management
+ *     AHW 2021-05-26: Ticket #322 Subscriber multicast message routing in multi-home device
  */
 
 #ifndef VOS_PRIVATE_H
@@ -28,6 +29,9 @@
  */
 
 #include <semLib.h>
+#if defined(VOS_VXWORKS_SHARED_MMAP) && !defined(VOS_VXWORKS_NO_SHM)
+#include <sys/types.h>
+#endif
 #include "string.h"
 
 #include "vos_types.h"
@@ -64,6 +68,14 @@ struct VOS_SHRD
 {
     INT32   fd;                     /* File Descriptor */
     CHAR8   *sharedMemoryName;      /* shared Memory Name */
+    UINT32  size;
+    UINT8   *area;
+    BOOL8   created;
+#if defined(VOS_VXWORKS_SHARED_MMAP) && !defined(VOS_VXWORKS_NO_SHM)
+    dev_t   device;
+    ino_t   inode;
+#endif
+    struct VOS_SHRD *next;
 };
 
 VOS_ERR_T   vos_mutexLocalCreate (struct VOS_MUTEX *pMutex);
@@ -83,4 +95,4 @@ void        vos_mutexLocalDelete (struct VOS_MUTEX *pMutex);
 }
 #endif
 
-#endif /* VOS_UTILS_H */
+#endif /* VOS_PRIVATE_H */

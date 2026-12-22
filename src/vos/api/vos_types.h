@@ -15,7 +15,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: vos_types.h 2454 2024-06-27 11:22:28Z ahweiss $
+ * $Id: vos_types.h 2528 2026-12-22 15:07:24Z b-scherer $
  *
  *      SB 2019-08-30: Added precompiler warning macro for windows
  *      BL 2018-06-25: Ticket #202: vos_mutexTrylock return value

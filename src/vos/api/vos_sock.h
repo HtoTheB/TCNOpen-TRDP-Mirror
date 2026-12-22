@@ -15,7 +15,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
- * $Id: vos_sock.h 2476 2025-04-09 15:36:19Z ahweiss $
+ * $Id: vos_sock.h 2528 2026-12-22 15:07:24Z b-scherer $
  *
  *     AHW 2025-04-09: Ticket #464 Remove compiler switch TSN_SUPPORT and related dead code
  *     AHW 2025-04-04: Ticket #470 Size mismatch of VOS_IF_REC_T between source and header on Linux

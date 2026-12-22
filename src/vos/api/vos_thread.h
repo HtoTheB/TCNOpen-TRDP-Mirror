@@ -15,7 +15,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
 /*
-* $Id: vos_thread.h 2422 2023-10-23 15:57:53Z ahweiss $
+* $Id: vos_thread.h 2528 2026-12-22 15:07:24Z b-scherer $
 *
 *      AÖ 2022-03-02: Ticket #389: Add vos Sim function vos_threadRegisterExisting
 *      AÖ 2019-12-17: Ticket #308: Add vos Sim function to API 

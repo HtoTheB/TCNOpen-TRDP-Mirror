@@ -14,8 +14,9 @@
  *          If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2026. All rights reserved.
  *
- * $Id: vtest.c 2527 2026-12-21 10:12:15Z b-scherer $
+ * $Id: vtest.c 2528 2026-12-22 15:07:24Z b-scherer $
  *
+ *      BS 2026-12-22: Ticket #495 Added test for shared memory multi-object handling
  *      BS 2026-12-18: Reworked shared memory testing
  *      BS 2026-12-16: Reworked semaphore testing and added option for skipping communication tests
  *      BS 2026-12-10: Ticket #488 Added test for POSIX cyclic thread scheduling and time handling
@@ -2253,6 +2254,232 @@ cleanup:
    return retVal;
 }
 
+static BOOL8 sharedMemMultiCheck(const UINT8 *area, UINT8 pattern, const CHAR8 *phase)
+{
+   UINT32 i;
+   for (i = 0; i < 4; i++)
+   {
+      UINT8 actual = ((const volatile UINT8 *)area)[i];
+      UINT8 expected = (UINT8)(pattern + i);
+      if (actual != expected)
+      {
+         vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] %s byte %u: got %u, expected %u\n",
+                      phase, (unsigned int)i, (unsigned int)actual, (unsigned int)expected);
+         return FALSE;
+      }
+   }
+   return TRUE;
+}
+
+static VOS_ERR_T sharedMemMultiClose(VOS_SHRD_T *handle, UINT8 **area, const CHAR8 *label)
+{
+   VOS_ERR_T ret = vos_sharedClose(*handle, *area);
+   *handle = NULL;
+   *area = NULL;
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] %s close ERROR %d\n", label, ret);
+   }
+   return ret;
+}
+
+/* Standalone tShell entry point; run only when no other application uses VOS. */
+SHMEM_ERR_T L3_test_sharedMemMultiObject(void)
+{
+   static const CHAR8 hex[] = "0123456789abcdef";
+   CHAR8 keyA[29] = "/va_";
+   CHAR8 keyB[29] = "/vb_";
+   VOS_UUID_T uuid = { 0 };
+   VOS_SHRD_T handles[3] = { NULL, NULL, NULL };
+   UINT8 *areas[3] = { NULL, NULL, NULL };
+   UINT32 size, i;
+   int index;
+   BOOL8 mutexFailed = FALSE, canTerminate = TRUE;
+   VOS_ERR_T ret;
+   SHMEM_ERR_T retVal = SHMEM_NO_ERR;
+   static const CHAR8 *labels[3] = { "creator A", "creator B", "second A" };
+
+   ret = vos_init(NULL, dbgOut);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] vos_init() ERROR %d\n", ret);
+      return SHMEM_ALL_ERR;
+   }
+   vos_getUuid(uuid);
+   for (i = 0; i < 12; i++)
+   {
+      keyA[4 + 2 * i] = keyB[4 + 2 * i] = hex[uuid[i] >> 4];
+      keyA[5 + 2 * i] = keyB[5 + 2 * i] = hex[uuid[i] & 15u];
+   }
+   keyA[28] = keyB[28] = '\0';
+   vos_printLog(VOS_LOG_USR, "[SHMEM_MULTI] start: A=%s B=%s\n", keyA, keyB);
+
+   for (index = 0; index < 3; index++)
+   {
+      size = 4;
+      ret = vos_sharedOpen(index == 1 ? keyB : keyA, &handles[index], &areas[index], &size);
+      if (ret != VOS_NO_ERR)
+      {
+         vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] %s open ERROR %d\n", labels[index], ret);
+         if (ret == VOS_MUTEX_ERR)
+         {
+            mutexFailed = TRUE;
+         }
+         if (handles[index] != NULL || areas[index] != NULL || mutexFailed)
+         {
+            canTerminate = FALSE;
+         }
+         handles[index] = NULL;
+         areas[index] = NULL;
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+      if (handles[index] == NULL || areas[index] == NULL || size < 4)
+      {
+         vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] %s invalid mapping: handle=%p area=%p size=%u\n",
+                      labels[index], (void *)handles[index], (void *)areas[index], (unsigned int)size);
+         canTerminate = FALSE;
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+      vos_printLog(VOS_LOG_USR, "[SHMEM_MULTI] %s mapping=%p size=%u\n",
+                   labels[index], (void *)areas[index], (unsigned int)size);
+      if (index > 0 && areas[index] == areas[index == 1 ? 0 : 1])
+      {
+         vos_printLogStr(VOS_LOG_ERROR, "[SHMEM_MULTI] distinct objects share a mapping address\n");
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+      if (index < 2)
+      {
+         for (i = 0; i < 4; i++)
+         {
+            ((volatile UINT8 *)areas[index])[i] = (UINT8)((index == 0 ? 0x10u : 0x80u) + i);
+         }
+      }
+      if (index == 1 &&
+          (!sharedMemMultiCheck(areas[0], 0x10u, "initial A") ||
+           !sharedMemMultiCheck(areas[1], 0x80u, "initial B")))
+      {
+         retVal = SHMEM_ALL_ERR;
+         goto cleanup;
+      }
+   }
+   if (!sharedMemMultiCheck(areas[2], 0x10u, "second A"))
+   {
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   for (i = 0; i < 4; i++)
+   {
+      ((volatile UINT8 *)areas[2])[i] = (UINT8)(0x40u + i);
+   }
+   if (!sharedMemMultiCheck(areas[0], 0x40u, "shared A") ||
+       !sharedMemMultiCheck(areas[1], 0x80u, "independent B"))
+   {
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   ret = sharedMemMultiClose(&handles[2], &areas[2], labels[2]);
+   if (ret != VOS_NO_ERR)
+   {
+      mutexFailed = (ret == VOS_MUTEX_ERR);
+      canTerminate = FALSE;
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   if (!sharedMemMultiCheck(areas[0], 0x40u, "A after second close") ||
+       !sharedMemMultiCheck(areas[1], 0x80u, "B after second close"))
+   {
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   size = 4;
+   ret = vos_sharedOpen(keyA, &handles[2], &areas[2], &size);
+   if (ret != VOS_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] reopen A ERROR %d\n", ret);
+      if (ret == VOS_MUTEX_ERR)
+      {
+         mutexFailed = TRUE;
+      }
+      if (handles[2] != NULL || areas[2] != NULL || mutexFailed)
+      {
+         canTerminate = FALSE;
+      }
+      handles[2] = NULL;
+      areas[2] = NULL;
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   if (handles[2] == NULL || areas[2] == NULL || size < 4)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] invalid reopened A: handle=%p area=%p size=%u\n",
+                   (void *)handles[2], (void *)areas[2], (unsigned int)size);
+      canTerminate = FALSE;
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   vos_printLog(VOS_LOG_USR, "[SHMEM_MULTI] reopened A mapping=%p size=%u\n",
+                (void *)areas[2], (unsigned int)size);
+   if (areas[2] == areas[1])
+   {
+      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM_MULTI] reopened A aliases B\n");
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   if (!sharedMemMultiCheck(areas[2], 0x40u, "reopened A"))
+   {
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   ret = sharedMemMultiClose(&handles[0], &areas[0], labels[0]);
+   if (ret != VOS_NO_ERR)
+   {
+      mutexFailed = (ret == VOS_MUTEX_ERR);
+      canTerminate = FALSE;
+      retVal = SHMEM_ALL_ERR;
+      goto cleanup;
+   }
+   if (!sharedMemMultiCheck(areas[2], 0x40u, "A after creator close") ||
+       !sharedMemMultiCheck(areas[1], 0x80u, "B after A creator close"))
+   {
+      retVal = SHMEM_ALL_ERR;
+   }
+
+cleanup:
+   for (index = 2; index >= 0 && !mutexFailed; index--)
+   {
+      if (handles[index] != NULL && areas[index] != NULL)
+      {
+         ret = sharedMemMultiClose(&handles[index], &areas[index], labels[index]);
+         if (ret != VOS_NO_ERR)
+         {
+            mutexFailed = (ret == VOS_MUTEX_ERR);
+            canTerminate = FALSE;
+            retVal = SHMEM_ALL_ERR;
+         }
+      }
+   }
+   if (canTerminate)
+   {
+      vos_terminate();
+   }
+   else
+   {
+      vos_printLogStr(VOS_LOG_ERROR, "[SHMEM_MULTI] VOS termination skipped; resources may remain\n");
+   }
+   if (retVal != SHMEM_NO_ERR)
+   {
+      vos_printLog(VOS_LOG_ERROR, "[SHMEM_MULTI] finished with ERROR %d\n", retVal);
+   }
+   else
+   {
+      vos_printLogStr(VOS_LOG_USR, "[SHMEM_MULTI] finished OK\n");
+   }
+   return retVal;
+}
+
 UTILS_ERR_T L3_test_utils_init()
 {
    VOS_ERR_T res = VOS_NO_ERR;
@@ -2408,7 +2635,14 @@ SHMEM_ERR_T L2_test_sharedMem()
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
    vos_printLogStr(VOS_LOG_USR, "*   [SHMEM] Test start...\n");
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
-   errcnt += L3_test_sharedMem();
+   if (L3_test_sharedMem() != SHMEM_NO_ERR)
+   {
+      errcnt = SHMEM_ALL_ERR;
+   }
+   if (L3_test_sharedMemMultiObject() != SHMEM_NO_ERR)
+   {
+      errcnt = SHMEM_ALL_ERR;
+   }
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");
    vos_printLog(VOS_LOG_USR, "*   [SHMEM] Test finished with errcnt = %i\n", errcnt);
    vos_printLogStr(VOS_LOG_USR, "*********************************************************************\n");

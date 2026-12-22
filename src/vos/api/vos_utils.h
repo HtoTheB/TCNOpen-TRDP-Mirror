@@ -15,7 +15,7 @@
  *          Copyright Alstom SA or its subsidiaries and others, 2013-2023. All rights reserved.
  */
  /*
- * $Id: vos_utils.h 2513 2026-12-08 11:20:46Z b-scherer $
+ * $Id: vos_utils.h 2528 2026-12-22 15:07:24Z b-scherer $
  *
  *      BS 2026-12-08: Ticket #486 Added MinGW-w64 GCC support for Windows builds
  *      PL 2023-10-05: Ticket #435 Cleanup VLAN and TSN options at different places
